@@ -12,7 +12,7 @@
   <header>
     <div class="bar">
       <a class="brand" href="{{ url_for('index') }}"><span class="mark" aria-hidden="true"><i></i></span>Wildlife Intrusion Detection</a>
-      {% if g.user %}
+      {% if g.user and not config.OPEN_DEMO %}
         <div class="account"><span>{{ g.user.username }} <small>{{ g.user.role }}</small></span>
           <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="quiet">Sign out</button></form>
         </div>

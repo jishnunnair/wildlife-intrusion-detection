@@ -25,7 +25,13 @@ def install(app):
     def identity():
         g.user = None
         time = now()
-        if "token" in session:
+        if app.config["OPEN_DEMO"]:
+            if request.remote_addr not in ("127.0.0.1", "::1"):
+                raise Problem("LOCAL_ONLY", "Open the demo on this computer.", 403)
+            g.user = {"id": "local-demo", "role": "operator", "username": "Local demo"}
+            if request.endpoint in ("login", "logout"):
+                return redirect(url_for("index"), 303)
+        elif "token" in session:
             with database(home) as db:
                 hashed = token_hash(session["token"])
                 g.user = db.execute("SELECT a.id,a.username,a.role FROM session s JOIN account a ON a.id=s.account_id "

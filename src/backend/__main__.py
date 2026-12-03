@@ -129,7 +129,7 @@ def main():
         parser.error("The first milestone supports Telegram commissioning in explicit demo mode only.")
     os.umask(0o077)
     root = args.state_dir or Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local/share")) / "WildlifeIntrusion"
-    profile = "demo-telegram" if args.telegram else ("demo-local" if args.demo else "station")
+    profile = "demo-telegram" if args.telegram else ("demo-open" if args.demo else "station")
     home = root.resolve() / profile
     sender = None
     try:
@@ -141,7 +141,10 @@ def main():
             sender = TelegramSender(token)
         with exclusive_service(home):
             initialize(home)
-            bootstrap(home)
+            if profile == "demo-open" and args.add_user:
+                parser.error("The local demo opens directly. Named accounts belong to the station or Telegram profile.")
+            if profile != "demo-open":
+                bootstrap(home)
             if args.add_user:
                 add_user(home, args.add_user)
                 return

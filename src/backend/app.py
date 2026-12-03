@@ -41,10 +41,14 @@ def create_app(home, *, demo_mode=False, sender=None):
                       MAX_CONTENT_LENGTH=media.LIMIT + 64 * 1024, MAX_FORM_PARTS=12,
                       TRUSTED_HOSTS=["localhost", "127.0.0.1"], SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE="Strict", SESSION_COOKIE_NAME="wildlife_session")
+    app.config["OPEN_DEMO"] = demo_mode and sender is None
     if demo_mode:
         app.config.update(CLIPS=demo.build_clips(home), MODEL=digest(Path(demo.__file__)))
         with database(home) as db:
             admin = db.execute("SELECT id FROM account WHERE role='admin' AND enabled=1 ORDER BY created_ms LIMIT 1").fetchone()
+            if app.config["OPEN_DEMO"]:
+                db.execute("INSERT OR IGNORE INTO account VALUES('local-demo','Local demo','!','operator',1,?)", (now(),))
+                admin = db.execute("SELECT id FROM account WHERE id='local-demo'").fetchone()
             if not admin:
                 raise RuntimeError("Create the local administrator before starting demo mode.")
             demo.seed(db, admin["id"], app.config["MODEL"], isinstance(app.config["SENDER"], LocalSender))

@@ -17,7 +17,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m src.backend --demo
 ```
 
-On the first launch, the terminal prompts for a named administrator and a password of at least 12 characters. Open [the local console](http://127.0.0.1:5000) and sign in. Keep the terminal open while using the app. Ctrl+C stops it. Subsequent launches reuse the database and accounts. To add a separate operator or viewer, stop the app and run the same command with `--add-user operator` or `--add-user viewer`, then relaunch. Administrators can also run the operator demo.
+Open [the upload page](http://127.0.0.1:5000). The local demo starts without a username or password. Keep the terminal open while using it. Ctrl+C stops it.
 
 ## Try the upload workflow
 
@@ -30,9 +30,9 @@ Both downloads are synthetic calibration scenes. The demo identifies their bytes
 
 ## Private storage and delivery
 
-The server binds to loopback. The default Windows store is `%LOCALAPPDATA%\WildlifeIntrusion\demo-local`. Accounts use scrypt password hashes. Sessions expire after 30 minutes idle or eight hours total. The server checks the current role and account status, and forms require a CSRF token. Site viewers can read cases. Operators and admins can upload. Use the default private profile directory or a comparably restricted directory supplied via `--state-dir`.
+The server binds to loopback. The default Windows store is `%LOCALAPPDATA%\WildlifeIntrusion\demo-open`. Anyone using the local computer can open this synthetic demo. Previous named-account demo data stays in its original directory. In the station and Telegram profiles, accounts use scrypt password hashes. Sessions expire after 30 minutes idle or eight hours total. The server checks the current role and account status, and forms require a CSRF token. Site viewers can read cases. Operators and admins can upload. Use the default private profile directory or a comparably restricted directory supplied via `--state-dir`.
 
-Each job pins its source, model, demo policy, full-frame zone and privacy mask. Original uploads remain outside the web root. The browser receives a masked, silent playback copy and the same masked evidence image used by the sender. Media routes check the session and expiration, disable caching and audit access. Upload bytes expire 24 hours after terminal processing and JPEGs after seven days. The app sweeps at startup and hourly while running. Queued jobs survive restart. A job interrupted during processing is marked failed with its committed incidents visible. Check them before deliberately resubmitting.
+Each job pins its source, model, demo policy, full-frame zone and privacy mask. Original uploads remain outside the web root. The browser receives a masked, silent playback copy and the same masked evidence image used by the sender. Media routes check profile access and expiration, disable caching and audit access. Upload bytes expire 24 hours after terminal processing and JPEGs after seven days. The app sweeps at startup and hourly while running. Queued jobs survive restart. A job interrupted during processing is marked failed with its committed incidents visible. Check them before deliberately resubmitting.
 
 **Optional private-chat demonstration.** After obtaining permission, verify the recipient's numeric sender and private chat IDs out of band after they start the bot. Configure `TELEGRAM_BOT_TOKEN` privately in the host environment. Append `--telegram` to the demo launch command. This opens a separate `demo-telegram` store, prompts for the local admin account on first setup, and requires administrator authentication to bind the operator or admin recipient. Only this profile uses the real Bot API. Its photos and captions carry the DEMO label, uploaded source, clip time and incident ID. Ambiguous sends remain visible as uncertain. The real chat enrollment and delivery still require an authorized end-to-end trial. See the [Telegram contract](docs/telegram.md).
 
@@ -42,7 +42,7 @@ Each job pins its source, model, demo policy, full-frame zone and privacy mask. 
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The suite generates disposable H.264 clips, uses real decoding and SQLite, and replaces external Telegram requests with a test sender or HTTP mock. To repeat the optional browser check with Node.js, Chrome and the Playwright package available to Node, run `node tests/browser_smoke.cjs`. It launches the same CLI on a separate loopback port with a temporary account and store, drives the upload forms, verifies seek/playback and removes its test state.
+The suite generates disposable H.264 clips, uses real decoding and SQLite, and replaces external Telegram requests with a test sender or HTTP mock. To repeat the optional browser check with Node.js, Chrome and the Playwright package available to Node, run `node tests/browser_smoke.cjs`. It launches the same CLI on a separate loopback port with an empty temporary store, drives the upload forms, verifies seek/playback and removes its test state.
 
 For execution results and remaining acceptance gates, see the [validation record](docs/validation.md#upload-milestone-execution--3-december-2026). [SRS.md](SRS.md) governs the full product, including webcam monitoring, the seven dashboard pages and field qualification. The [roadmap](docs/roadmap.md) and [dataset intake instructions](data/raw/README.md) describe the next inputs.
 

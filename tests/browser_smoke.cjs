@@ -1,7 +1,6 @@
 /* Optional browser check. Uses the real launcher and an isolated local simulator. */
 const assert = require('node:assert/strict');
-const { randomBytes } = require('node:crypto');
-const { spawn, spawnSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -13,22 +12,8 @@ async function check() {
   const python = process.env.TEST_PYTHON || path.join(root, '.venv', 'Scripts', 'python.exe');
   const parent = await fs.realpath(os.tmpdir());
   const work = await fs.mkdtemp(path.join(parent, 'wildlife-browser-'));
-  const password = randomBytes(24).toString('hex');
-  const setup = [
-    'import sys',
-    'from pathlib import Path',
-    'from src.backend.store import database, initialize, create_account',
-    'home = Path(sys.argv[1]) / "demo-local"',
-    'initialize(home)',
-    'with database(home) as db:',
-    '    password = sys.stdin.read()',
-    '    create_account(db, "qa-admin", password, "admin")',
-    '    create_account(db, "qa-operator", password, "operator")'
-  ].join('\n');
   let service, browser;
   try {
-    const setupResult = spawnSync(python, ['-c', setup, work], { cwd: root, input: password, windowsHide: true });
-    assert.equal(setupResult.status, 0, setupResult.stderr?.toString());
     const port = process.env.TEST_PORT || '5179';
     const base = 'http://127.0.0.1:' + port;
     service = spawn(python, ['-m', 'src.backend', '--demo', '--state-dir', work, '--port', port], {
@@ -40,7 +25,7 @@ async function check() {
     for (let attempt = 0; attempt < 100; attempt++) {
       if (service.exitCode !== null) throw new Error(log);
       try {
-        if (log.includes(base) && (await fetch(base + '/login')).ok) { ready = true; break; }
+        if (log.includes(base) && (await fetch(base + '/')).ok) { ready = true; break; }
       } catch { /* Wait for the loopback listener. */ }
       await new Promise(resolve => setTimeout(resolve, 150));
     }
@@ -50,9 +35,6 @@ async function check() {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/');
-    await page.getByLabel('Account name').fill('qa-operator');
-    await page.getByLabel('Password', { exact: true }).fill(password);
-    await page.getByRole('button', { name: 'Sign in' }).click();
     await page.getByRole('heading', { name: 'Uploaded videos' }).waitFor();
     for (const scenario of ['Positive', 'Negative']) {
       const download = page.waitForEvent('download');
@@ -90,10 +72,9 @@ async function check() {
     });
     await page.getByRole('button', { name: 'Analyze & notify' }).click();
     assert.match(await page.getByRole('alert').innerText(), /Choose an MP4 file encoded with H.264/);
-    await page.getByRole('button', { name: 'Sign out' }).click();
-    await page.getByRole('heading', { name: 'Operator sign-in' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Sign out' }).count(), 0);
     assert.deepEqual(errors, []);
-    console.log('Invalid: actionable error; sign-out verified. No browser script errors.');
+    console.log('Invalid: actionable error; password-free access verified. No browser script errors.');
   } finally {
     if (browser) await browser.close();
     if (service && service.exitCode === null && service.signalCode === null) {

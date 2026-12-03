@@ -1,0 +1,18 @@
+# Private wildlife media, generated model artifacts and runtime state
+/data/raw/*
+!/data/raw/README.md
+/data/images/
+/data/labels/
+/data/videos/
+/outputs/
+/models/**/*.pt
+/models/**/*.onnx
+/models/**/*.engine
+/evaluation/runs/
+.env
+.env.*
+.proposal-build/
+*.tmp
+~$*
+.venv/
+__pycache__/

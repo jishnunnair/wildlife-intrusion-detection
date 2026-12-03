@@ -59,6 +59,12 @@ The original register above defines complete release cases. The following result
 
 For this FFmpeg build, generated positive and negative MP4 SHA-256 digests were respectively `d85e5e8ded8cf6e2c30f65fce54def961ef3ce11f3b38ca41046e4a5193eaf54` and `cd03d46226534aa3103d4cf04e5f646538474dd7cf9616311c01cfac0a220985`. Each installation binds its scripted outputs to its own generated clip bytes. No raw dataset, annotations, model weights or independent test clips were present in the repository. No real Telegram chat was contacted. Wildlife recognition, tracking of real animals, variable-frame-rate field footage, delivery to a verified private chat, performance and release gates remain unverified.
 
+## Dataset intake execution · 3 December 2026
+
+On Windows, the offline checker completed against the actual repository with `awaiting_inputs`. There were zero dataset images, videos, usable boxes, class maps and weight candidates. Source, license, species support and test-set independence await real evidence.
+
+In a separate run, all 32 Python tests passed together. The 18 synthetic intake tests covered YOLO and COCO boxes, image-level labels, malformed and ambiguous annotations, corrupt media, duplicate families, capture links across splits and missing or conflicting provenance. One fixture linked a training frame to a declared positive test clip through an intermediate validation frame. The 14 upload integration tests passed, and the Chrome smoke check confirmed password-free launch, a playable positive incident at 1.400 s, zero negative incidents and an actionable invalid-file error.
+
 ## Exit evidence
 
 For the academic demonstration retain a redacted screenshot of the webcam preview, a completed upload result with clip offset, its corresponding private-chat message and incident ID, a negative clip report and an operator review record. For field enablement add signed local policy, release model card, incident-level evaluation, outage/recovery results and permission/retention decisions. Report regressions and untested conditions explicitly.

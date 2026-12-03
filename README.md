@@ -1,6 +1,6 @@
 # Multi-Model Smart Animal Detection System for Surveillance
 
-The first runnable milestone lets a named operator upload a video, follow its processing status and open an incident with an evidence image, playable source, clip time and Telegram delivery state. It runs on one computer using Flask, OpenCV, FFmpeg and the existing SQLite schema. The demo uses scripted detector outputs and a local Telegram simulator.
+The password-free local demo lets an operator upload a video, follow its processing status and open an incident with an evidence image, playable source, clip time and simulated Telegram delivery. A separate offline checker audits datasets for the real detector. The 3 December 2026 intake found no wildlife media, annotations, class maps, model weights or independent test clips. Species eligibility and model selection are pending.
 
 ## Run on Windows
 
@@ -18,6 +18,20 @@ python -m venv .venv
 ```
 
 Open [the upload page](http://127.0.0.1:5000). The local demo starts without a username or password. Keep the terminal open while using it. Ctrl+C stops it.
+
+## Check a wildlife dataset
+
+If this checkout already has the original demo environment, refresh it once with `.\.venv\Scripts\python.exe -m pip install -r requirements-app.txt`. The checker uses Pillow and PyYAML in addition to the demo dependencies.
+
+1. Place an **extracted copy** of the original dataset in `data/raw/batch-001/`, including annotations, the publisher's class map, original splits, source information and license. An archive alone can be inventoried and hashed. The checker reads its contents once you supply the extracted directory.
+2. Place at least one independently recorded target-positive clip and one target-negative clip in `data/videos/`. Include human ground truth such as species and encounter times. Record source recording or burst IDs for clips **and** training frames in `data/intake.csv` so shared captures can be found. Use `unknown` for evidence you lack.
+3. From the repository root, with the Windows environment above installed, run one command.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.training.intake
+```
+
+Read the console summary and the private `outputs/intake/report.json` for per-file evidence, label issues, duplicate families and cross-split matches. The command can run on an empty checkout. An exit code of zero means the inspection finished. A reviewer still needs to check box placement, species identities, usage rights and recording independence before training. Synthetic tests run in temporary directories outside the intake inventory. See the [folder layouts, manifest example and report guide](data/raw/README.md).
 
 ## Try the upload workflow
 
@@ -42,7 +56,7 @@ Each job pins its source, model, demo policy, full-frame zone and privacy mask. 
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The suite generates disposable H.264 clips, uses real decoding and SQLite, and replaces external Telegram requests with a test sender or HTTP mock. To repeat the optional browser check with Node.js, Chrome and the Playwright package available to Node, run `node tests/browser_smoke.cjs`. It launches the same CLI on a separate loopback port with an empty temporary store, drives the upload forms, verifies seek/playback and removes its test state.
+The suite runs the synthetic dataset checks alongside the upload integration tests. It generates disposable images, annotations and H.264 clips, uses real decoding and SQLite, and replaces external Telegram requests with a test sender or HTTP mock. To repeat the optional browser check with Node.js, Chrome and the Playwright package available to Node, run `node tests/browser_smoke.cjs`. It launches the same CLI on a separate loopback port with an empty temporary store, drives the upload forms, verifies seek/playback and removes its test state.
 
 For execution results and remaining acceptance gates, see the [validation record](docs/validation.md#upload-milestone-execution--3-december-2026). [SRS.md](SRS.md) governs the full product, including webcam monitoring, the seven dashboard pages and field qualification. The [roadmap](docs/roadmap.md) and [dataset intake instructions](data/raw/README.md) describe the next inputs.
 

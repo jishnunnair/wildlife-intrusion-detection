@@ -86,4 +86,4 @@ Run the training commands in the [model plan](model-plan.md) from the activated 
 
 ## Next handoff
 
-Place the original dataset in a new directory under `data/raw/`. Retain class definitions, original splits and capture identifiers where available. The first model decision follows the audit. Integrate the validated detector and tracker, then repeat the fixture demonstration with an independent positive and negative recording and an authorized private bot chat. Webcam capture, field policy validation and remaining dashboard pages are subsequent milestones.
+The offline phase 2 checker is available. Its first repository scan found the intake instructions and empty input locations. The software has synthetic test coverage. Freezing eligible classes requires real, reviewed examples. Place an extracted dataset under `data/raw/batch-001/`, independent positive and negative recordings under `data/videos/` and shared capture identifiers in `data/intake.csv`. Run the [dataset check](../README.md#check-a-wildlife-dataset) before selecting a model. A validated detector, tracker, authorized private-chat trial and webcam trial remain subsequent work.

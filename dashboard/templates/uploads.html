@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+{% block title %}Uploaded videos{% endblock %}
+{% block content %}
+<div class="pagehead"><div><p class="eyebrow">Local station / Monitoring</p><h1>Uploaded videos</h1></div>
+<span class="pill">{{ 'Demo mode' if demo_mode else 'Model unavailable' }}</span></div>
+<div class="columns">
+<section class="panel">
+  <h2>Analyze a recording</h2>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if g.user.role in ('operator','admin') and demo_mode %}
+  <form method="post" action="{{ url_for('upload') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <input type="hidden" name="request_key" value="{{ key }}">
+    <div class="filebox"><label for="file">Video file</label><input type="file" name="file" id="file" accept=".mp4,video/mp4" aria-describedby="limits" required>
+    <small id="limits">H.264 MP4 · 250 MiB · 10 min · up to 1920 × 1080</small></div>
+    <button class="primary">Analyze &amp; notify</button>
+  </form>
+  {% elif not demo_mode %}<p>Inference is unavailable. A validated model and class map are required.</p>
+  {% else %}<p>Viewer access allows you to inspect completed jobs and evidence. Uploads require an operator account.</p>{% endif %}
+</section>
+<aside class="panel inset">
+  {% if demo_mode %}
+  <p class="eyebrow">Scripted detector</p><h2>Demo clips</h2>
+  <p>Download a synthetic clip, then choose it as the video file. The positive clip confirms one fixture track. The negative clip has no tracks.</p>
+  <div class="links"><a download href="{{ url_for('fixture',case='positive') }}">Positive MP4</a><a download href="{{ url_for('fixture',case='negative') }}">Negative MP4</a></div>
+  <p class="footnote">{{ 'Telegram delivery is simulated on this computer.' if local_sender else 'Demo photos are sent to the enrolled private Telegram chat.' }}</p>
+  {% else %}<h2>Detector setup</h2><p>For the fixture demonstration, launch the application with <code>--demo</code>.</p>{% endif %}
+</aside></div>
+<section class="history"><h2>Recent jobs</h2>
+{% if jobs %}
+<div class="rows">{% for job in jobs %}<a class="row" href="{{ url_for('job',run_id=job.id) }}"><span><strong>{{ job.source_name }}</strong><small>{{ job.created_ms|utctime }}</small></span>
+<span>{{ job.incident_count }} incident{{ '' if job.incident_count == 1 else 's' }}</span><span class="state {{ job.state }}">{{ job.state|capitalize }}</span></a>{% endfor %}</div>
+{% else %}<div class="empty">No video jobs yet. Submitted recordings will appear here.</div>{% endif %}</section>
+{% endblock %}

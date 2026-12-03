@@ -1,0 +1,4 @@
+# Local upload workflow. FFmpeg and ffprobe must also be on PATH.
+Flask>=3.1,<4
+opencv-python>=4.8,<5
+requests>=2.32,<3

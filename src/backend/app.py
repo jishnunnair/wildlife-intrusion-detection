@@ -1,0 +1,173 @@
+"""Flask entry points shared by the HTML console and the upload API."""
+import secrets
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from flask import (Flask, Request, abort, g, jsonify, redirect, render_template, request,
+                   send_file, url_for)
+from werkzeug.exceptions import HTTPException
+
+from . import auth, demo, media
+from .notifications import LocalSender
+from .store import ROOT, audit, clock_time, database, digest, initialize, now, uid
+from .uploads import accept
+
+RUN = """SELECT r.id,r.state,r.source_name,r.source_location,r.last_offset_ms,r.failure_code,
+                r.created_ms,r.ended_ms,u.duration_ms,u.id AS upload_id,
+                (SELECT count(*) FROM incident i JOIN detection d ON d.id=i.detection_id
+                 WHERE d.run_id=r.id) AS incident_count FROM run r JOIN upload u ON u.id=r.upload_id"""
+CASE = """SELECT i.*,d.raw_label,d.track_key,r.source_name,r.source_location,r.id AS run_id,
+                 r.policy_id,r.model_id,u.id AS upload_id,u.duration_ms,u.expires_ms AS upload_expiry,
+                 e.id AS evidence_id,e.state AS evidence_state,e.detail,e.expires_ms AS evidence_expiry,
+                 e.object_key AS photo_key,u.object_key AS source_key
+          FROM incident i JOIN detection d ON d.id=i.detection_id JOIN run r ON r.id=d.run_id
+          JOIN upload u ON u.id=r.upload_id JOIN evidence e ON e.incident_id=i.id"""
+
+
+def create_app(home, *, demo_mode=False, sender=None):
+    home = Path(home).resolve()
+    initialize(home)
+
+    class PrivateRequest(Request):
+        def _get_file_stream(self, *args, **kwargs):
+            return tempfile.TemporaryFile(dir=home / "staging")
+
+    app = Flask(__name__, template_folder=str(ROOT / "dashboard/templates"),
+                static_folder=str(ROOT / "dashboard/static"))
+    app.request_class = PrivateRequest
+    app.config.update(HOME=home, DEMO=demo_mode, SENDER=sender or LocalSender(),
+                      CLIPS={}, MODEL=None, SECRET_KEY=secrets.token_bytes(32),
+                      MAX_CONTENT_LENGTH=media.LIMIT + 64 * 1024, MAX_FORM_PARTS=12,
+                      TRUSTED_HOSTS=["localhost", "127.0.0.1"], SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_SAMESITE="Strict", SESSION_COOKIE_NAME="wildlife_session")
+    if demo_mode:
+        app.config.update(CLIPS=demo.build_clips(home), MODEL=digest(Path(demo.__file__)))
+        with database(home) as db:
+            admin = db.execute("SELECT id FROM account WHERE role='admin' AND enabled=1 ORDER BY created_ms LIMIT 1").fetchone()
+            if not admin:
+                raise RuntimeError("Create the local administrator before starting demo mode.")
+            demo.seed(db, admin["id"], app.config["MODEL"], isinstance(app.config["SENDER"], LocalSender))
+    auth.install(app)
+    app.jinja_env.filters["cliptime"] = clock_time
+    app.jinja_env.filters["utctime"] = lambda ms: datetime.fromtimestamp(
+        ms / 1000, timezone.utc).strftime("%d %b %Y, %H:%M UTC")
+
+    @app.context_processor
+    def mode():
+        return {"demo_mode": demo_mode, "local_sender": isinstance(app.config["SENDER"], LocalSender),
+                "now_ms": now()}
+
+    @app.after_request
+    def headers(response):
+        response.headers.update({"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+                                 "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+                                 "Content-Security-Policy": "default-src 'self'; object-src 'none'; "
+                                 "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+        return response
+
+    def upload_page(error=None):
+        with database(home) as db:
+            jobs = db.execute(RUN + " ORDER BY r.created_ms DESC LIMIT 25").fetchall()
+        return render_template("uploads.html", jobs=jobs, error=error, key=uid())
+
+    @app.errorhandler(HTTPException)
+    @app.errorhandler(media.Problem)
+    def problem(error):
+        if isinstance(error, media.Problem):
+            code, message, status = error.code, str(error), error.status
+        else:
+            status, code = error.code, error.name.upper().replace(" ", "_")
+            message = "Choose a video of 250 MiB or less." if status == 413 else error.name
+        if request.path.startswith("/api/"):
+            return jsonify(error=dict(code=code, message=message, request_id=uid())), status
+        if request.endpoint == "upload" and g.get("user"):
+            return upload_page(error=message), status
+        return render_template("error.html", error=message), status
+
+    @app.get("/")
+    def index():
+        return upload_page()
+
+    @app.post("/api/v1/uploads", endpoint="upload_api")
+    @app.post("/uploads")
+    def upload():
+        if g.user["role"] not in ("operator", "admin"):
+            abort(403)
+        key = request.headers.get("Idempotency-Key") if request.path.startswith("/api/") else request.form.get("request_key")
+        run_id = accept(app, g.user["id"], key, request.files.get("file"))
+        if request.path.startswith("/api/"):
+            with database(home) as db:
+                row = db.execute("SELECT upload_id,state FROM run WHERE id=?", (run_id,)).fetchone()
+            return jsonify(**dict(row), run_id=run_id, status_url=url_for("job_api", run_id=run_id)), 202
+        return redirect(url_for("job", run_id=run_id), 303)
+
+    def fetch_job(run_id):
+        with database(home) as db:
+            row = db.execute(RUN + " WHERE r.id=?", (run_id,)).fetchone()
+            if not row:
+                abort(404)
+            incidents = db.execute(CASE + " WHERE r.id=? ORDER BY i.confirmed_offset_ms", (run_id,)).fetchall()
+            return row, incidents
+
+    @app.get("/runs/<run_id>")
+    def job(run_id):
+        row, incidents = fetch_job(run_id)
+        return render_template("job.html", job=row, incidents=incidents)
+
+    @app.get("/api/v1/runs/<run_id>")
+    def job_api(run_id):
+        row, incidents = fetch_job(run_id)
+        return jsonify(**dict(row), incidents=[i["id"] for i in incidents])
+
+    @app.get("/incidents/<incident_id>")
+    def incident(incident_id):
+        with database(home) as db:
+            row = db.execute(CASE + " WHERE i.id=?", (incident_id,)).fetchone()
+            if not row:
+                abort(404)
+            deliveries = db.execute("SELECT status,detail FROM delivery WHERE incident_id=?", (incident_id,)).fetchall()
+        case = dict(row)
+        if case["evidence_state"] == "ready" and not (home / "evidence" / case["photo_key"]).is_file():
+            case.update(evidence_state="unavailable", detail="The evidence file is unavailable on this computer.")
+        playable = case["source_key"] and (home / "uploads" / case["source_key"]).with_suffix(".view.mp4").is_file()
+        return render_template("incident.html", incident=case, deliveries=deliveries, playable=playable)
+
+    @app.get("/fixtures/<case>.mp4")
+    def fixture(case):
+        if not demo_mode or case not in demo.CASES:
+            abort(404)
+        return send_file(home / "fixtures" / f"{case}.mp4", as_attachment=True, download_name=f"demo-{case}.mp4")
+
+    def serve_private(kind, resource):
+        with database(home) as db:
+            row = db.execute(f"SELECT object_key,expires_ms FROM {kind} WHERE id=?", (resource,)).fetchone()
+            if not row:
+                abort(404)
+            expired = row["expires_ms"] is not None and row["expires_ms"] <= now()
+            filename = row["object_key"]
+            path = None
+            if filename:
+                if kind == "upload":
+                    path = (home / "uploads" / filename).with_suffix(".view.mp4")
+                else:
+                    path = home / "evidence" / filename
+            available = path and path.is_file()
+            outcome = "expired" if expired else ("served" if available else "unavailable")
+            audit(db, g.user["id"], "media_access", kind, resource, outcome)
+        if expired:
+            raise media.Problem("EXPIRED", "The media retention period has elapsed.", 410)
+        if not available:
+            raise media.Problem("UNAVAILABLE", "This media file is unavailable.", 404)
+        return send_file(path, mimetype="video/mp4" if kind == "upload" else "image/jpeg",
+                         conditional=True, etag=False, max_age=0)
+
+    @app.get("/api/v1/evidence/<resource>")
+    def evidence(resource):
+        return serve_private("evidence", resource)
+
+    @app.get("/media/uploads/<resource>")
+    def video(resource):
+        return serve_private("upload", resource)
+
+    return app

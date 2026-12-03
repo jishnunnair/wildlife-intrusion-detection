@@ -1,0 +1,160 @@
+"""Run from the repository root with python -m src.backend --demo."""
+import argparse
+import getpass
+import logging
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import threading
+
+from werkzeug.security import check_password_hash
+
+from .analysis import process_next
+from .app import create_app
+from .media import check_tools
+from .notifications import TelegramSender, dispatch_next
+from .store import audit, create_account, database, exclusive_service, initialize, now, purge_media, uid
+
+
+def bootstrap(home):
+    with database(home) as db:
+        if db.execute("SELECT 1 FROM account LIMIT 1").fetchone():
+            return
+        print("Create the named administrator for this local store.")
+        username = input("Account name: ").strip()
+        password = getpass.getpass("Password (at least 12 characters): ")
+        if password != getpass.getpass("Repeat password: "):
+            raise ValueError("The passwords differ. Run the command again.")
+        create_account(db, username, password, "admin")
+
+
+def authenticate_admin(db):
+    admin = db.execute("SELECT * FROM account WHERE username=? AND enabled=1 AND role='admin'",
+                       (input("Administrator account: ").strip(),)).fetchone()
+    password = getpass.getpass("Administrator password: ")
+    if not admin or not check_password_hash(admin["password_hash"], password):
+        raise ValueError("Administrator sign-in failed.")
+    return admin["id"]
+
+
+def add_user(home, role):
+    with database(home) as db:
+        admin = authenticate_admin(db)
+        name = input(f"New {role} account name: ").strip()
+        password = getpass.getpass("New password (at least 12 characters): ")
+        if password != getpass.getpass("Repeat new password: "):
+            raise ValueError("The passwords differ.")
+        if db.execute("SELECT 1 FROM account WHERE username=?", (name,)).fetchone():
+            raise ValueError("That account name is already in use.")
+        create_account(db, name, password, role, actor=admin)
+
+
+def bind_private_chat(home):
+    with database(home) as db:
+        if db.execute("SELECT 1 FROM recipient WHERE enabled=1").fetchone():
+            return
+        print("Bind a verified private chat for DEMO photos. The recipient must have started the bot.")
+        admin = authenticate_admin(db)
+        username = input("Local operator/admin account for the recipient: ").strip()
+        account = db.execute("SELECT id FROM account WHERE username=? AND enabled=1 AND role IN ('operator','admin')",
+                             (username,)).fetchone()
+        user = int(getpass.getpass("Verified numeric Telegram sender ID: "))
+        chat = int(getpass.getpass("Verified numeric private chat ID: "))
+        if not account or not 0 < user == chat:
+            raise ValueError("An enabled operator/admin and matching positive private IDs are required.")
+        db.execute("INSERT INTO recipient VALUES(?,?,?,?,1,1,1,NULL) ON CONFLICT(account_id) DO UPDATE SET "
+                   "telegram_user_id=excluded.telegram_user_id,private_chat_id=excluded.private_chat_id,enabled=1",
+                   (uid(), account["id"], user, chat))
+        audit(db, admin, "private_recipient_bound", "account", account["id"], "local commissioning")
+
+
+def recover(home):
+    with database(home) as db:
+        # A partial decision may already have been dispatched. Leave it visible for reconciliation.
+        db.execute("UPDATE upload SET expires_ms=?+(SELECT upload_hours*3600000 FROM site) "
+                   "WHERE id IN (SELECT upload_id FROM run WHERE state='running')", (now(),))
+        db.execute("UPDATE run SET state='failed',ended_ms=?,failure_code=? WHERE state='running'",
+                   (now(), "Interrupted during processing. Review any saved incidents before submitting again."))
+        db.execute("UPDATE attempt SET finished_ms=?,result='uncertain' WHERE finished_ms IS NULL", (now(),))
+        db.execute("UPDATE delivery SET status='uncertain',lease_until_ms=NULL,detail='Interrupted send; check chat' "
+                   "WHERE status='leased'")
+        originals = {r[0] for r in db.execute("SELECT object_key FROM upload WHERE object_key IS NOT NULL")}
+        evidence = {r[0] for r in db.execute("SELECT object_key FROM evidence WHERE object_key IS NOT NULL")}
+    # Only service-owned filenames in this dedicated private store are managed.
+    for folder, known in (("uploads", originals | {Path(k).stem + ".view.mp4" for k in originals}),
+                          ("evidence", evidence), ("staging", set())):
+        for path in (home / folder).iterdir():
+            if path.is_file() and len(path.name.split(".")[0]) == 24 and path.name not in known:
+                path.unlink(missing_ok=True)
+    purge_media(home)
+
+
+def serve(app, port):
+    stopped = threading.Event()
+
+    def loop(action):
+        last_sweep = now()
+        while not stopped.is_set():
+            try:
+                if action is process_next and now() - last_sweep >= 3600_000:
+                    purge_media(app.config["HOME"])
+                    last_sweep = now()
+                if action(app):
+                    continue
+            except (OSError, sqlite3.Error):
+                logging.exception("Local worker could not access its store")
+            stopped.wait(0.35)
+
+    threads = [threading.Thread(target=loop, args=(action,), daemon=True) for action in (process_next, dispatch_next)]
+    for thread in threads:
+        thread.start()
+    try:
+        app.run(host="127.0.0.1", port=port, threaded=True, debug=False, use_reloader=False)
+    finally:
+        stopped.set()
+        for thread in threads:
+            thread.join(timeout=2)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Wildlife Intrusion Detection local console")
+    parser.add_argument("--demo", action="store_true", help="enable labeled synthetic fixtures")
+    parser.add_argument("--telegram", action="store_true", help="send DEMO photos to a verified private chat")
+    parser.add_argument("--port", type=int, default=5000)
+    parser.add_argument("--add-user", choices=["operator", "viewer"], help="provision a named account and exit")
+    parser.add_argument("--state-dir", type=Path, help="private parent directory for local stores")
+    args = parser.parse_args()
+    if args.telegram and not args.demo:
+        parser.error("The first milestone supports Telegram commissioning in explicit demo mode only.")
+    os.umask(0o077)
+    root = args.state_dir or Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local/share")) / "WildlifeIntrusion"
+    profile = "demo-telegram" if args.telegram else ("demo-local" if args.demo else "station")
+    home = root.resolve() / profile
+    sender = None
+    try:
+        check_tools()
+        if args.telegram:
+            token = os.environ.get("TELEGRAM_BOT_TOKEN")
+            if not token:
+                parser.error("Configure TELEGRAM_BOT_TOKEN privately before selecting --telegram.")
+            sender = TelegramSender(token)
+        with exclusive_service(home):
+            initialize(home)
+            bootstrap(home)
+            if args.add_user:
+                add_user(home, args.add_user)
+                return
+            if args.telegram:
+                bind_private_chat(home)
+            recover(home)
+            app = create_app(home, demo_mode=args.demo, sender=sender)
+            serve(app, args.port)
+    except (RuntimeError, ValueError, EOFError) as error:
+        parser.exit(2, f"{error}\n")
+    except subprocess.SubprocessError:
+        parser.exit(2, "Could not prepare demo clips. Check FFmpeg with libx264 and private storage.\n")
+
+
+if __name__ == "__main__":
+    main()

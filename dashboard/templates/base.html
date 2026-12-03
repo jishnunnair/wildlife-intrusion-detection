@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Operator console{% endblock %} · Wildlife Intrusion Detection</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header>
+    <div class="bar">
+      <a class="brand" href="{{ url_for('index') }}"><span class="mark" aria-hidden="true"><i></i></span>Wildlife Intrusion Detection</a>
+      {% if g.user %}
+        <div class="account"><span>{{ g.user.username }} <small>{{ g.user.role }}</small></span>
+          <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="quiet">Sign out</button></form>
+        </div>
+      {% endif %}
+    </div>
+  </header>
+  <main id="content">{% block content %}{% endblock %}</main>
+</body></html>

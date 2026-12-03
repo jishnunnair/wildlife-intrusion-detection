@@ -16,3 +16,16 @@
 ~$*
 .venv/
 __pycache__/
+*.py[cod]
+*.sqlite*
+*.db
+*.pt
+*.onnx
+*.engine
+*.mp4
+*.mov
+*.avi
+/demo-local/
+/demo-telegram/
+/station/
+node_modules/

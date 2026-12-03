@@ -1,0 +1,4 @@
+{% extends 'base.html' %}
+{% block title %}Request unavailable{% endblock %}
+{% block content %}<section class="panel signin"><h1>Request unavailable</h1><p role="alert">{{ error }}</p>
+<a href="{{ url_for('index') }}">Return to console</a></section>{% endblock %}

@@ -23,7 +23,7 @@ Implement persistence for the first vertical slice as soon as its contract is st
 
 ## Repository map
 
-The design documents, SQL schema, intake instructions and original proposal are available now. The application modules and generated directories below describe the intended implementation layout. Create modules when their phase begins.
+The design documents, SQL schema, intake instructions and original proposal are available. The first upload milestone lives in `src/backend/`, `dashboard/` and `tests/`. Its Windows runtime store defaults to the user's local application data directory. The map below also includes planned components and example private storage locations for later phases.
 
 ```text
 SRS.md                     Product requirements, diagrams and test traceability
@@ -56,7 +56,7 @@ output/proposal/           Existing academic proposal, seminar and abstract
 
 ## Setup and execution
 
-**Available now.** Open `SRS.md` in a Mermaid-capable Markdown viewer. To validate the initial schema on Windows from the project root, use a Python interpreter with SQLite JSON functions. The following command builds an in-memory database and prints its version, integrity result and foreign-key findings. It does not create application state.
+**Available now.** Follow the [Windows launch and demo instructions](../README.md) for the local upload console. The positive and negative fixtures exercise the path through decoding, a scripted detector, an incident and a simulated private notification. The independent wildlife clip and private-chat demonstration still require external inputs. To inspect the schema separately, the following Windows command prints its version, integrity result and foreign-key findings.
 
 ```powershell
 python -c "import pathlib,sqlite3; db=sqlite3.connect(':memory:'); db.executescript(pathlib.Path('database/schema.sql').read_text(encoding='utf-8')); print(db.execute('PRAGMA user_version').fetchone(), db.execute('PRAGMA integrity_check').fetchone(), db.execute('PRAGMA foreign_key_check').fetchall())"
@@ -70,7 +70,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -c "import cv2, flask, torch, ultralytics; print(cv2.__version__, torch.__version__, torch.cuda.is_available())"
 ```
 
-Run the training commands in the [model plan](model-plan.md) from the activated environment, or substitute `.\.venv\Scripts\yolo.exe` for `yolo`. The chosen training CLI and weights must exist before training. Add a packaged FFmpeg/probe with the media intake phase and pin its build. For the future application, start the database/migrations first, capture/inference service second, local web service third and bot worker after secret injection. The project currently has no application server or bot entry point. Phase 12 must document the actual entry points and production WSGI/service commands verified on the target host.
+Run the training commands in the [model plan](model-plan.md) from the activated environment, or substitute `.\.venv\Scripts\yolo.exe` for `yolo`. The chosen training CLI and weights must exist before training. The local launcher applies the existing schema, starts one processing worker and one delivery worker, and serves Flask on loopback. Production WSGI, packaged FFmpeg and service deployment remain phase 12 work.
 
 ## Debugging and recovery
 
@@ -86,4 +86,4 @@ Run the training commands in the [model plan](model-plan.md) from the activated 
 
 ## Next handoff
 
-Upload the original dataset into a new directory under `data/raw/`. Retain class definitions, original splits and capture identifiers where available. The first model decision follows the audit. For the first notification demonstration, use a valid short clip containing one supported locally configured species and an authorized private bot chat. Model training, webcam capture and external messaging are subsequent implementation steps.
+Place the original dataset in a new directory under `data/raw/`. Retain class definitions, original splits and capture identifiers where available. The first model decision follows the audit. Integrate the validated detector and tracker, then repeat the fixture demonstration with an independent positive and negative recording and an authorized private bot chat. Webcam capture, field policy validation and remaining dashboard pages are subsequent milestones.

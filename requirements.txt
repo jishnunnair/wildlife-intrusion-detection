@@ -2,11 +2,4 @@
 ultralytics>=8.3,<9
 lap>=0.5.12,<1
 
-# Read recorded videos and save annotated snapshots.
-opencv-python>=4.8,<5
-
-# Serve the incident dashboard. SQLite comes with Python.
-Flask>=3.0,<4
-
-# Send photos and captions through the Telegram Bot API.
-requests>=2.32,<3
+-r requirements-app.txt

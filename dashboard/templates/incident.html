@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block title %}Incident {{ incident.id }}{% endblock %}
+{% block head %}{% if deliveries|selectattr('status','in',['pending','leased'])|list %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block content %}
+<nav><a href="{{ url_for('index') }}">Uploaded videos</a> / <a href="{{ url_for('job',run_id=incident.run_id) }}">Processing status</a> / Incident</nav>
+<div class="pagehead"><div><p class="eyebrow">Uploaded video · Scripted detector</p><h1>{{ incident.raw_label }}</h1><p class="muted">Incident <code>{{ incident.id }}</code></p></div><span class="severity">{{ incident.level|upper }}</span></div>
+<div class="columns"><section class="panel">
+<h2>Evidence image</h2>
+{% if incident.evidence_state=='ready' and incident.evidence_expiry>now_ms %}
+<img class="media" src="{{ url_for('evidence',resource=incident.evidence_id) }}" alt="Privacy-filtered frame of the synthetic target with the confirmed track box and clip time.">
+{% else %}<p>{{ incident.detail or 'Evidence retention elapsed.' }}</p>{% endif %}
+<dl class="facts"><div><dt>Clip time</dt><dd>{{ incident.confirmed_offset_ms|cliptime }}</dd></div><div><dt>Detector score</dt><dd>{{ '%.0f'|format(incident.score*100) }}%</dd></div></dl>
+</section>
+<section class="panel inset"><h2>Telegram notification</h2>
+<p>{{ 'Local simulator' if local_sender else 'Private Telegram chat' }}</p>
+{% for item in deliveries %}<p><strong>{{ 'Simulated acceptance' if local_sender and item.status=='accepted' else item.status|capitalize }}</strong>
+{% if item.detail and not (local_sender and item.status=='accepted') %}<small>{{ item.detail }}</small>{% endif %}</p>
+{% else %}<p>No eligible recipients.</p>{% endfor %}
+<dl class="stack"><dt>Linked incident ID</dt><dd><code>{{ incident.id }}</code></dd><dt>Analyzed</dt><dd>{{ incident.created_ms|utctime }}</dd><dt>Policy</dt><dd>{{ incident.policy_id }} · {{ incident.source_location }}</dd></dl></section></div>
+<section class="panel player"><h2>Source video</h2><p>{{ incident.source_name }} · Privacy-filtered playback · {{ incident.duration_ms|cliptime }}</p>
+{% if incident.upload_expiry and incident.upload_expiry <= now_ms %}<p>Source video retention elapsed.</p>
+{% elif playable %}
+<video class="media" controls preload="metadata" aria-label="Source video at incident time" src="{{ url_for('video',resource=incident.upload_id) }}#t={{ incident.confirmed_offset_ms / 1000 }}"></video>
+{% else %}<p>Source playback is unavailable on this computer.</p>{% endif %}</section>
+{% endblock %}

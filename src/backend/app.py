@@ -10,7 +10,7 @@ from flask import (Flask, Request, abort, g, jsonify, redirect, render_template,
 from werkzeug.exceptions import HTTPException
 
 from . import auth, demo, media
-from .notifications import LocalSender
+from .notifications import LocalSender, StationTelegram, install_settings
 from .store import ROOT, audit, clock_time, database, digest, initialize, now, uid
 from .uploads import accept
 
@@ -26,7 +26,8 @@ CASE = """SELECT i.*,d.raw_label,d.track_key,d.observed_ms,r.source_name,r.sourc
           LEFT JOIN upload u ON u.id=r.upload_id JOIN evidence e ON e.incident_id=i.id"""
 
 
-def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, policy_path=None):
+def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, policy_path=None,
+               telegram_chat_id=None):
     home = Path(home).resolve()
     initialize(home)
 
@@ -57,8 +58,10 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
         from .registry import register_model
         from .lab_policy import register_policy
 
-        if demo_mode or sender is not None:
-            raise ValueError("Real model mode requires local-only notifications.")
+        if demo_mode:
+            raise ValueError("Choose either the real model or demo mode.")
+        if (sender is None) != (telegram_chat_id is None):
+            raise ValueError("Station Telegram requires both a bot token and a private chat.")
 
         with database(home) as db:
             admin = db.execute(
@@ -69,7 +72,11 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
             raise RuntimeError("Create a local administrator first.")
 
         detector = register_model(home, model_manifest)
-        policy_id = register_policy(home, detector, admin["id"], policy_path)
+        policy_id, external_alerts = register_policy(home, detector, admin["id"], policy_path)
+        if sender is not None:
+            if not external_alerts:
+                raise ValueError("The laboratory policy blocks Telegram. Enable external_alerts in your test policy.")
+            app.config["STATION_TELEGRAM"] = StationTelegram(sender, telegram_chat_id)
 
         app.config.update(
             DETECTOR=detector,
@@ -83,6 +90,7 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
     if app.config.get("REAL_MODEL"):
         from .live_routes import install_live
         install_live(app)
+        install_settings(app)
     app.jinja_env.filters["cliptime"] = clock_time
     app.jinja_env.filters["utctime"] = lambda ms: datetime.fromtimestamp(
         ms / 1000, timezone.utc).strftime("%d %b %Y, %H:%M UTC")
@@ -160,7 +168,12 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
             row = db.execute(CASE + " WHERE i.id=?", (incident_id,)).fetchone()
             if not row:
                 abort(404)
-            deliveries = db.execute("SELECT status,detail FROM delivery WHERE incident_id=?", (incident_id,)).fetchall()
+            deliveries = db.execute(
+                "SELECT q.status,q.detail,q.telegram_message_id,q.next_attempt_ms,"
+                "(SELECT count(*) FROM attempt WHERE delivery_id=q.id) AS attempts,"
+                "(SELECT max(finished_ms) FROM attempt WHERE delivery_id=q.id) AS last_attempt_ms "
+                "FROM delivery q WHERE q.incident_id=? ORDER BY q.id", (incident_id,)
+            ).fetchall()
         case = dict(row)
         if case["evidence_state"] == "ready" and not (home / "evidence" / case["photo_key"]).is_file():
             case.update(evidence_state="unavailable", detail="The evidence file is unavailable on this computer.")

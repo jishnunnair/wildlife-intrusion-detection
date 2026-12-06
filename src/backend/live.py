@@ -13,6 +13,7 @@ import cv2
 from .analysis import EncounterWindow, masked_frame, model_rules, record, tracked_observations
 from .capture import CameraReader, FRAME_INTERVAL, STALE_SECONDS
 from .media import Problem
+from .notifications import station_recipient
 from .overlay import annotate
 from .store import audit, database, now, uid
 from src.station.model import Tracker
@@ -70,7 +71,8 @@ class LiveMonitor:
                     "VALUES(?,1,?,?,?,?,'lab',?,?,?,?,?,'running',?,?)",
                     (run_id, camera_id, actor, config["MODEL"], config["LAB_POLICY"], camera["name"],
                      camera["location"], camera["zone_json"], camera["masks_json"],
-                     '{"sample_hz":5,"window":10,"votes":6,"tracker":"ByteTrack"}', started, started))
+                     json.dumps(dict(sample_hz=5, window=10, votes=6, tracker="ByteTrack", camera_kind=camera["kind"])),
+                     started, started))
                 run = db.execute("SELECT * FROM run WHERE id=?", (run_id,)).fetchone()
                 audit(db, actor, "live_started", "run", run_id, "accepted")
             self.run_id = run_id
@@ -175,7 +177,9 @@ class LiveMonitor:
                     observations = tracked_observations(animals, indices, f"{generation}/")
                     with database(self.home) as db:
                         for first, observation, rule in window.advance(slot, pts, observations):
-                            record(db, self.home, run, image, pts, first, observation, rule, observed=observed)
+                            recipient_id = station_recipient(self.app, db)
+                            record(db, self.home, run, image, pts, first, observation, rule, observed=observed,
+                                   notify=recipient_id is not None, recipient_id=recipient_id)
                         db.execute("UPDATE run SET last_offset_ms=? WHERE id=?", (pts, run["id"]))
                         db.execute("UPDATE camera SET last_frame_ms=? WHERE id=?", (observed, run["camera_id"]))
                     preview = annotate(image, animals, levels, threshold=0.1, track_prefix=f"{generation}/")

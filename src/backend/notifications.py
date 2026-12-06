@@ -1,9 +1,13 @@
 """One durable, independently dispatched intent per incident and private recipient."""
+import hashlib
 from datetime import datetime, timezone
+from threading import Lock
+
+from flask import abort, g, render_template, request
 
 import requests
 
-from .store import DAY, clock_time, database, now
+from .store import DAY, audit, clock_time, database, now
 
 
 def entitled(row, level, at):
@@ -31,19 +35,139 @@ class TelegramSender:
             payload = result.json()
             if not isinstance(payload, dict):
                 return "uncertain", None, "Unexpected Telegram response", result.status_code, None
-            if result.ok and payload.get("ok"):
-                return "accepted", int(payload["result"]["message_id"]), "Telegram API accepted", result.status_code, None
+            if 200 <= result.status_code < 300 and payload.get("ok"):
+                message_id = payload["result"]["message_id"]
+                if type(message_id) is int and 0 < message_id < 2**63:
+                    return "accepted", message_id, "Telegram API accepted", result.status_code, None
+                return "uncertain", None, "Telegram response had no usable message ID", result.status_code, None
             code = payload.get("error_code", result.status_code)
+            if type(code) is not int:
+                code = result.status_code
             if code == 429:
-                seconds = max(1, int(payload.get("parameters", {}).get("retry_after", 60)))
+                parameters = payload.get("parameters")
+                seconds = parameters.get("retry_after") if isinstance(parameters, dict) else None
+                # Bound the stored delay while still respecting Telegram's requested wait:
+                # values beyond the maximum alert age always expire before sending.
+                seconds = min(seconds, DAY // 1000) if type(seconds) is int and seconds > 0 else 60
                 return "retry", None, "Telegram rate limit", code, seconds
             if code in (400, 401, 403):
-                return "failed", None, "Telegram rejected the request", code, None
+                detail = {400: "Telegram rejected the request", 401: "Telegram rejected the bot token",
+                          403: "Telegram denied access to the private chat"}[code]
+                return "failed", None, detail, code, None
             return "uncertain", None, "Acceptance could not be confirmed", code, None
         except requests.ConnectTimeout:
             return "retry", None, "Connection timed out before sending", None, 2
         except (requests.RequestException, KeyError, TypeError, ValueError):
             return "uncertain", None, "Acceptance could not be confirmed", None, None
+
+
+class StationTelegram:
+    """One configured private recipient and a persisted commissioning result."""
+    def __init__(self, sender, chat_id):
+        self.sender = sender
+        self.chat_id = chat_id
+        self.fingerprint = hashlib.sha256(sender.token.encode()).hexdigest()
+        self.test_lock = Lock()
+        self.test_after_ms = 0
+
+    def recipient(self, db):
+        return db.execute(
+            "SELECT p.*,a.role,a.enabled AS active,a.username FROM recipient p "
+            "JOIN account a ON a.id=p.account_id WHERE p.private_chat_id=?", (self.chat_id,)
+        ).fetchone()
+
+    def commissioned_recipient(self, db):
+        row = self.recipient(db)
+        if row is not None:
+            test = db.execute(
+                "SELECT 1 FROM telegram_commissioning WHERE recipient_id=? AND token_fingerprint=?",
+                (row["id"], self.fingerprint)
+            ).fetchone()
+            if test:
+                return row["id"]
+        return None
+
+
+def station_recipient(app, db):
+    telegram = app.config.get("STATION_TELEGRAM")
+    return telegram.commissioned_recipient(db) if telegram else None
+
+
+def install_settings(app):
+    home = app.config["HOME"]
+    telegram = app.config.get("STATION_TELEGRAM")
+
+    @app.route("/settings/telegram", methods=["GET", "POST"])
+    def telegram_settings():
+        if g.user["role"] != "admin":
+            abort(403)
+        result = None
+        with database(home) as db:
+            recipient = telegram.recipient(db) if telegram else None
+        if request.method == "POST":
+            if not telegram or not recipient or not any(
+                    entitled(recipient, level, now()) for level in ("high", "critical")):
+                abort(409)
+            if not telegram.test_lock.acquire(blocking=False):
+                abort(409)
+            try:
+                if now() < telegram.test_after_ms:
+                    abort(429)
+                with database(home) as db:
+                    if telegram.commissioned_recipient(db):
+                        abort(409)
+                status, mid, detail, code, delay = telegram.sender.send(
+                    telegram.chat_id, "Wildlife Intrusion Detection · Telegram setup test. "
+                    "This message contains no incident data.", None, 0
+                )
+                with database(home) as db:
+                    if status == "accepted":
+                        db.execute("INSERT INTO telegram_commissioning VALUES(?,?,?,?) "
+                                   "ON CONFLICT(recipient_id) DO UPDATE SET token_fingerprint=excluded.token_fingerprint,"
+                                   "accepted_ms=excluded.accepted_ms,message_id=excluded.message_id",
+                                   (recipient["id"], telegram.fingerprint, now(), mid))
+                    elif code in (401, 403):
+                        db.execute("DELETE FROM telegram_commissioning WHERE recipient_id=? AND token_fingerprint=?",
+                                   (recipient["id"], telegram.fingerprint))
+                    audit(db, g.user["id"], "telegram_setup_test", "recipient", recipient["id"], detail)
+                result = f"{detail}. Message ID {mid}." if status == "accepted" else detail + "."
+                if delay:
+                    telegram.test_after_ms = now() + delay * 1000
+                    result += f" Wait at least {delay} seconds before testing again."
+            finally:
+                telegram.test_lock.release()
+        with database(home) as db:
+            commissioned = station_recipient(app, db)
+            test = db.execute(
+                "SELECT accepted_ms,message_id FROM telegram_commissioning "
+                "WHERE recipient_id=? AND token_fingerprint=?", (recipient["id"], telegram.fingerprint)
+            ).fetchone() if recipient else None
+        eligible = bool(recipient and any(entitled(recipient, level, now()) for level in ("high", "critical")))
+        return render_template("telegram.html", configured=bool(telegram), ready=eligible and commissioned,
+                               test=test, can_test=eligible and not commissioned, result=result, recipient=recipient)
+
+
+def alert_caption(row):
+    def single_line(value):
+        return " ".join(value.split())[:100]
+
+    def utc(ms):
+        return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec="seconds")
+
+    if row["upload_id"] is not None:
+        kind = "Uploaded video"
+        timing = (f"Clip time {clock_time(row['confirmed_offset_ms'])} of {clock_time(row['duration_ms'])}"
+                  f"\nAnalyzed {utc(row['created_ms'])}")
+    else:
+        kind = {"usb": "Live webcam", "rtsp": "Live RTSP camera"}.get(row["camera_kind"], "Live camera")
+        timing = f"Observed {utc(row['observed_ms'] or row['created_ms'])}"
+    prefix = "DEMO · " if row["mode"] == "lab" else ""
+    level = row["level"].upper()
+    if level == "CRITICAL":
+        level += " · Verify now"
+    return (f"{prefix}{level} · {kind}\n{single_line(row['raw_label'])} · Confidence {row['score']:.1%}\n"
+            f"{single_line(row['source_name'])} · {single_line(row['source_location'])}\n{timing}\n"
+            f"Incident {row['incident_id']} · Open in the local console. Human review pending.")
 
 
 def dispatch_next(app):
@@ -55,35 +179,44 @@ def dispatch_next(app):
                    "delivery_id IN (SELECT id FROM delivery WHERE status='leased' AND lease_until_ms<=?)", (at, at))
         db.execute("UPDATE delivery SET status='uncertain',lease_until_ms=NULL,detail='Send lease elapsed; check chat' "
                    "WHERE status='leased' AND lease_until_ms<=?", (at,))
+        db.execute("""
+            UPDATE delivery SET status='expired',detail='Alert freshness window elapsed'
+            WHERE status IN ('pending','retry') AND EXISTS (
+                SELECT 1 FROM incident i JOIN detection d ON d.id=i.detection_id JOIN run r ON r.id=d.run_id
+                WHERE i.id=delivery.incident_id AND i.created_ms <= CASE WHEN r.upload_id IS NULL THEN ? ELSE ? END
+            )""", (at - 5 * 60_000, at - DAY))
+        recipient_id = station_recipient(app, db)
+        if not app.config["DEMO"] and recipient_id is None:
+            return False
         row = db.execute("""
             SELECT q.id AS delivery_id, q.recipient_id, i.id AS incident_id, i.level,i.score,i.created_ms,
-                   i.confirmed_offset_ms,d.raw_label,d.id AS detection_id,r.source_name,r.source_location,
-                   u.duration_ms,e.object_key,e.expires_ms,e.state AS evidence_state,p.*,a.role,a.enabled AS active
+                   i.confirmed_offset_ms,d.raw_label,d.observed_ms,r.source_name,r.source_location,r.mode,
+                   r.upload_id,json_extract(r.settings_json,'$.camera_kind') AS camera_kind,
+                   u.duration_ms,e.object_key,e.expires_ms,
+                   e.state AS evidence_state,p.*,a.role,a.enabled AS active
             FROM delivery q JOIN incident i ON i.id=q.incident_id JOIN detection d ON d.id=i.detection_id
-            JOIN run r ON r.id=d.run_id JOIN upload u ON u.id=r.upload_id
-            JOIN evidence e ON e.incident_id=i.id AND e.kind='photo' JOIN recipient p ON p.id=q.recipient_id
+            JOIN run r ON r.id=d.run_id LEFT JOIN upload u ON u.id=r.upload_id
+            LEFT JOIN evidence e ON e.incident_id=i.id AND e.kind='photo' JOIN recipient p ON p.id=q.recipient_id
             JOIN account a ON a.id=p.account_id
             WHERE q.status IN ('pending','retry') AND q.next_attempt_ms<=?
+            AND (? IS NULL OR q.recipient_id=?)
+            AND i.level IN ('high','critical') AND r.mode IN ('lab','field')
             AND NOT EXISTS (SELECT 1 FROM delivery delayed JOIN attempt t ON t.delivery_id=delayed.id
                             WHERE delayed.recipient_id=q.recipient_id AND t.api_code=429
-                            AND delayed.status='retry' AND delayed.next_attempt_ms>?)
-            ORDER BY (i.level='critical') DESC,i.created_ms,q.id LIMIT 1""", (at, at)).fetchone()
+                            AND delayed.next_attempt_ms>?)
+            ORDER BY (i.level='critical') DESC,i.created_ms,q.id LIMIT 1""",
+                         (at, recipient_id, recipient_id, at)).fetchone()
         if row is None:
             return False
         did = row["delivery_id"]
-        if at >= row["created_ms"] + DAY or not entitled(row, row["level"], at):
-            status = "expired" if at >= row["created_ms"] + DAY else "suppressed"
-            db.execute("UPDATE delivery SET status=?,detail=? WHERE id=?", (status, "Age or recipient check", did))
+        if not entitled(row, row["level"], at):
+            db.execute("UPDATE delivery SET status='suppressed',detail='Recipient no longer eligible' WHERE id=?", (did,))
             return True
         seq = db.execute("SELECT count(*)+1 FROM attempt WHERE delivery_id=?", (did,)).fetchone()[0]
         attempt = db.execute("INSERT INTO attempt(delivery_id,sequence_no,started_ms) VALUES(?,?,?)",
                              (did, seq, at)).lastrowid
         db.execute("UPDATE delivery SET status='leased',lease_until_ms=? WHERE id=?", (at + 60_000, did))
-    analyzed = datetime.fromtimestamp(row["created_ms"] / 1000, timezone.utc).isoformat(timespec="seconds")
-    caption = (f"DEMO · {row['level'].upper()} · Uploaded video\n{row['raw_label']} · score {row['score']:.0%}\n"
-               f"{row['source_name']} · {row['source_location']}\nClip time {clock_time(row['confirmed_offset_ms'])}"
-               f" of {clock_time(row['duration_ms'])}\nAnalyzed {analyzed}\nDetection {row['detection_id']}\n"
-               f"Incident {row['incident_id']} · Open in the local console. Human review pending.")
+    caption = alert_caption(row)
     photo = None
     if row["evidence_state"] == "ready" and row["expires_ms"] > at:
         try:
@@ -96,11 +229,17 @@ def dispatch_next(app):
     status, mid, detail, code, delay = sender.send(row["private_chat_id"], caption, photo, attempt)
     if status == "retry" and seq >= 6:
         status, detail = "failed", "Retry limit reached"
-    due = now() + (max(delay or 0, 2 ** seq) * 1000 if status == "retry" else 0)
+    due = now() + (max(delay or 0, 2 ** seq) * 1000 if status == "retry" or code == 429 else 0)
     with database(home) as db:
+        updated = db.execute("UPDATE attempt SET finished_ms=?,result=?,api_code=? WHERE id=? AND finished_ms IS NULL",
+                             (now(), status, code, attempt)).rowcount
+        if not updated:
+            return True
         db.execute("UPDATE delivery SET status=?,telegram_message_id=?,detail=?,next_attempt_ms=?,"
                    "lease_until_ms=NULL WHERE id=?", (status, mid, detail, due, did))
-        db.execute("UPDATE attempt SET finished_ms=?,result=?,api_code=? WHERE id=?", (now(), status, code, attempt))
+        if code in (401, 403) and (telegram := app.config.get("STATION_TELEGRAM")):
+            db.execute("DELETE FROM telegram_commissioning WHERE recipient_id=? AND token_fingerprint=?",
+                       (row["recipient_id"], telegram.fingerprint))
         if code == 403:
             db.execute("UPDATE recipient SET enabled=0 WHERE id=?", (row["recipient_id"],))
     return True

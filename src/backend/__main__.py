@@ -3,6 +3,7 @@ import argparse
 import getpass
 import logging
 import os
+import re
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -50,22 +51,38 @@ def add_user(home, role):
         create_account(db, name, password, role, actor=admin)
 
 
-def bind_private_chat(home):
+def bind_private_chat(home, chat_id=None):
     with database(home) as db:
-        if db.execute("SELECT 1 FROM recipient WHERE enabled=1").fetchone():
+        if chat_id is None:
+            bound = db.execute("SELECT 1 FROM recipient WHERE enabled=1").fetchone()
+        else:
+            bound = db.execute("SELECT 1 FROM recipient p JOIN account a ON a.id=p.account_id "
+                               "WHERE p.private_chat_id=? AND p.telegram_user_id=? AND p.enabled=1 "
+                               "AND a.enabled=1 AND a.role IN ('operator','admin')", (chat_id, chat_id)).fetchone()
+        if bound:
             return
-        print("Bind a verified private chat for DEMO photos. The recipient must have started the bot.")
+        print("Bind a verified private chat for laboratory alerts. The recipient must have started the bot.")
         admin = authenticate_admin(db)
         username = input("Local operator/admin account for the recipient: ").strip()
         account = db.execute("SELECT id FROM account WHERE username=? AND enabled=1 AND role IN ('operator','admin')",
                              (username,)).fetchone()
         user = int(getpass.getpass("Verified numeric Telegram sender ID: "))
-        chat = int(getpass.getpass("Verified numeric private chat ID: "))
-        if not account or not 0 < user == chat:
+        chat = chat_id if chat_id is not None else int(getpass.getpass("Verified numeric private chat ID: "))
+        if not account or not 0 < user == chat <= 2**52:
             raise ValueError("An enabled operator/admin and matching positive private IDs are required.")
-        db.execute("INSERT INTO recipient VALUES(?,?,?,?,1,1,1,NULL) ON CONFLICT(account_id) DO UPDATE SET "
-                   "telegram_user_id=excluded.telegram_user_id,private_chat_id=excluded.private_chat_id,enabled=1",
-                   (uid(), account["id"], user, chat))
+        if chat_id is None:
+            db.execute("INSERT INTO recipient VALUES(?,?,?,?,1,1,1,NULL) ON CONFLICT(account_id) DO UPDATE SET "
+                       "telegram_user_id=excluded.telegram_user_id,private_chat_id=excluded.private_chat_id,enabled=1",
+                       (uid(), account["id"], user, chat))
+        else:
+            binding = db.execute("SELECT id,account_id,telegram_user_id,private_chat_id FROM recipient "
+                                 "WHERE account_id=? OR private_chat_id=? OR telegram_user_id=?",
+                                 (account["id"], chat, user)).fetchall()
+            if binding and (len(binding) != 1 or
+                            tuple(binding[0])[1:] != (account["id"], user, chat)):
+                raise ValueError("This account or chat already has a different private binding.")
+            db.execute("INSERT INTO recipient VALUES(?,?,?,?,1,1,1,NULL) ON CONFLICT(account_id) "
+                       "DO UPDATE SET enabled=1", (uid(), account["id"], user, chat))
         audit(db, admin, "private_recipient_bound", "account", account["id"], "local commissioning")
 
 
@@ -126,31 +143,36 @@ def serve(app, port):
 def main():
     parser = argparse.ArgumentParser(description="Wildlife Intrusion Detection local console")
     parser.add_argument("--demo", action="store_true", help="enable labeled synthetic fixtures")
-    parser.add_argument("--telegram", action="store_true", help="send DEMO photos to a verified private chat")
+    parser.add_argument("--telegram", action="store_true", help="configure laboratory Telegram delivery to a verified private chat")
     parser.add_argument("--port", type=int, default=5000)
     parser.add_argument("--add-user", choices=["operator", "viewer"], help="provision a named account and exit")
     parser.add_argument("--state-dir", type=Path, help="private parent directory for local stores")
     parser.add_argument("--model", type=Path, help="Local ONNX model manifest")
     parser.add_argument("--policy", type=Path, help="Laboratory threat configuration")
     args = parser.parse_args()
-    if args.model and (args.demo or args.telegram):
-        parser.error("Real model laboratory mode cannot use demo or Telegram mode.")
+    if args.model and args.demo:
+        parser.error("Select either the real model or demo mode.")
     if bool(args.model) != bool(args.policy):
         parser.error("Supply both --model and --policy.")
-    if args.telegram and not args.demo:
-        parser.error("The first milestone supports Telegram commissioning in explicit demo mode only.")
+    if args.telegram and not (args.demo or args.model):
+        parser.error("Telegram requires --demo or a station model and policy.")
     os.umask(0o077)
     root = args.state_dir or Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local/share")) / "WildlifeIntrusion"
-    profile = "demo-telegram" if args.telegram else ("demo-open" if args.demo else "station")
+    profile = ("demo-telegram" if args.telegram else "demo-open") if args.demo else "station"
     home = root.resolve() / profile
-    sender = None
+    sender, chat_id = None, None
     try:
         check_tools()
         if args.telegram:
-            token = os.environ.get("TELEGRAM_BOT_TOKEN")
-            if not token:
-                parser.error("Configure TELEGRAM_BOT_TOKEN privately before selecting --telegram.")
+            token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+            if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token):
+                parser.error("Configure a valid TELEGRAM_BOT_TOKEN privately before selecting --telegram.")
             sender = TelegramSender(token)
+            if args.model:
+                chat = os.environ.get("WILDLIFE_TELEGRAM_CHAT_ID", "").strip()
+                if not re.fullmatch(r"[0-9]{1,16}", chat) or not 0 < int(chat) <= 2**52:
+                    parser.error("Configure WILDLIFE_TELEGRAM_CHAT_ID as the verified positive private chat ID.")
+                chat_id = int(chat)
         with exclusive_service(home):
             initialize(home)
             if profile == "demo-open" and args.add_user:
@@ -160,16 +182,17 @@ def main():
             if args.add_user:
                 add_user(home, args.add_user)
                 return
-            if args.telegram:
-                bind_private_chat(home)
-            recover(home)
             app = create_app(
                 home,
                 demo_mode=args.demo,
                 sender=sender,
                 model_manifest=args.model,
-                policy_path=args.policy
+                policy_path=args.policy,
+                telegram_chat_id=chat_id
             )
+            if args.telegram:
+                bind_private_chat(home, chat_id)
+            recover(home)
             serve(app, args.port)
     except (RuntimeError, ValueError, EOFError) as error:
         parser.exit(2, f"{error}\n")

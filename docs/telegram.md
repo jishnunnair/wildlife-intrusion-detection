@@ -44,6 +44,26 @@ For a webcam, use “Live webcam,” camera name, configured location and captur
 
 Commands on an expired account receive generic denial. Rate-limit repeated commands per sender. All read commands handle empty results explicitly. Dashboard links use the configured HTTPS base when reachable; on a local-only demo send the incident ID and instructions to open Alert Center on the host. Token and session credentials never appear in links. A Telegram reply alone cannot close a Critical review.
 
+## Station setup
+
+The Flask laboratory station can send High and Critical photo alerts for confirmed webcam, RTSP and uploaded-video encounters. This uses the station's existing SQLite outbox and the masked JPEG from the incident page. Captions identify the animal, confidence, threat level, source, configured location and incident ID. Live captions show observed UTC. Upload captions show the clip offset and analysis UTC. All station alerts carry the DEMO label because the current policy is provisional.
+
+1. Obtain a bot token privately. Have the recipient start the bot in a private chat. Verify the positive numeric private chat ID and the matching Telegram sender ID out of band. Use an enabled named operator or admin account for the binding.
+2. Set the process environment variables with masked input in PowerShell. Use a private copy of the lab policy with JSON `"external_alerts": true` for the test. The policy is loaded at startup.
+
+   ~~~powershell
+   $env:TELEGRAM_BOT_TOKEN = Read-Host -MaskInput 'Bot token'
+   $env:WILDLIFE_TELEGRAM_CHAT_ID = Read-Host -MaskInput 'Verified private chat ID'
+   .\.venv\Scripts\python.exe -m src.backend --model outputs/runs/wildlife62-export/model.json --policy 'path/to/private-policy.json' --telegram
+   ~~~
+3. Complete the first-run administrator and recipient prompts in the terminal. Sign in as an administrator and open **Telegram settings**. Send the setup test and check for the message in the authorized chat. The test is a plain-text commissioning message with no incident data. Telegram API acceptance unlocks new alert intents and is saved for that bot token and recipient. The dashboard shows the message ID and timestamp.
+4. Run an authorized positive and negative trial. For a qualifying incident, compare its dashboard incident ID, masked evidence and Telegram message ID with the private-chat photo. The setup message and delivery of an incident photo are separate checks.
+5. To pause external delivery, restart without `--telegram`. Existing history stays available. Incidents confirmed while alerts are disabled or commissioning is pending do not backfill. Pending eligible alerts for the configured recipient can resume within their freshness window. A replaced token requires a new test.
+
+The token stays in the host environment. The local SQLite store holds the administrator-verified chat binding and a fingerprint of the commissioned token. Treat the state directory as private. The dashboard shows the account name, test state, delivery outcomes, attempt counts, retry times and accepted message IDs. Telegram API acceptance records the service response. Human receipt and review are separate.
+
+The station allows one configured private destination per launch. HTTP 429 and connection timeouts before transmission use bounded retries, with at most six attempts. HTTP 429 pauses the destination for the supplied interval. An ambiguous timeout, 5xx response or interrupted send is recorded as uncertain and requires manual reconciliation by incident ID. An invalid token invalidates commissioning. A forbidden delivery also disables the recipient. The worker expires live alerts after five minutes and upload alerts after 24 hours. It sends a labeled text fallback when an evidence photo is unavailable. Bot commands and dashboard-managed recipient enrollment remain planned.
+
 ## Queue, retries and operator visibility
 
 | Situation | Worker decision |

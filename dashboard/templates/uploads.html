@@ -29,7 +29,7 @@
     <p class="eyebrow">AI Wildlife Detection</p>
     <h2>YOLOv8 · {{ config.DETECTOR.names|length }} classes</h2>
     <p>Trained wildlife detection with animal tracking, threat classification and automatic incident recording.</p>
-    <p>Laboratory mode: External alerts disabled.</p>
+    <p>{{ 'Private Telegram delivery is managed in station settings.' if config.get('STATION_TELEGRAM') else 'Laboratory mode. External alerts are disabled.' }}</p>
     {% else %}<h2>Detector setup</h2><p>For the fixture demonstration, launch the application with <code>--demo</code>.</p>{% endif %}
 </aside></div>
 <section class="history"><h2>Recent jobs</h2>

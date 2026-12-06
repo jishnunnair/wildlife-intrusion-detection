@@ -7,8 +7,10 @@ from .store import database, now
 def register_policy(home, detector, actor, path):
     config = json.loads(Path(path).read_text(encoding="utf-8-sig"))
 
-    if config["external_alerts"] is not False:
-        raise ValueError("External alerts must remain disabled.")
+    external_alerts = config["external_alerts"]
+    if type(external_alerts) is not bool:
+        raise ValueError("Set external_alerts to true or false in the laboratory policy.")
+
 
     levels = {}
     for level in ("critical", "high", "medium"):
@@ -27,7 +29,7 @@ def register_policy(home, detector, actor, path):
 
     with database(home) as db:
         if db.execute("SELECT 1 FROM policy WHERE id=?", (policy_id,)).fetchone():
-            return policy_id
+            return policy_id, external_alerts
 
         version = db.execute(
             "SELECT COALESCE(MAX(version),0)+1 FROM policy WHERE site_id=1"
@@ -50,4 +52,4 @@ def register_policy(home, detector, actor, path):
                 (policy_id, taxon, level, threshold)
             )
 
-    return policy_id
+    return policy_id, external_alerts

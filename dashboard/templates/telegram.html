@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block title %}Telegram settings{% endblock %}
+{% block content %}
+<nav><a href="{{ url_for('index') }}">Uploaded videos</a> / <a href="{{ url_for('live_page') }}">Live monitoring</a></nav>
+<div class="pagehead"><h1>Telegram settings</h1></div>
+<section class="panel">
+  <h2>Laboratory alerts</h2>
+  {% if not configured %}
+  <p>External alerts are disabled. Start the station with its host credentials, an opted-in lab policy and <code>--telegram</code>.</p>
+  {% elif ready %}
+  <p>Enabled for confirmed High and Critical threats.</p>
+  {% elif can_test %}
+  <p>Test delivery is required before new incidents can queue alerts.</p>
+  {% else %}
+  <p>The configured private recipient is unavailable or ineligible.</p>
+  {% endif %}
+  {% if recipient %}<p>Private recipient account <strong>{{ recipient.username }}</strong></p>{% endif %}
+  {% if test %}<p>Telegram accepted the setup test on {{ test.accepted_ms|utctime }}. Message ID {{ test.message_id }}.</p>{% endif %}
+  {% if result %}<p role="status">{{ result }}</p>{% endif %}
+  {% if can_test %}
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <button class="primary">Send setup test</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

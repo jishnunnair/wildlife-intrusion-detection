@@ -52,6 +52,12 @@ def initialize(home):
             db.executescript((ROOT / "database/schema.sql").read_text(encoding="utf-8"))
         if db.execute("PRAGMA user_version").fetchone()[0] != 1:
             raise RuntimeError("Unsupported database version.")
+        db.execute("""CREATE TABLE IF NOT EXISTS telegram_commissioning (
+            recipient_id TEXT PRIMARY KEY NOT NULL REFERENCES recipient(id),
+            token_fingerprint TEXT NOT NULL CHECK (length(token_fingerprint) = 64),
+            accepted_ms INTEGER NOT NULL,
+            message_id INTEGER NOT NULL
+        )""")
         db.execute("INSERT OR IGNORE INTO site(id,name,time_zone) VALUES(1,'Local station','UTC')")
 
 

@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from . import demo, media, timeline
-from .notifications import entitled
+from .notifications import entitled, station_recipient
 from .store import DAY, clock_time, database, digest, now, uid
 
 
@@ -24,7 +24,7 @@ def masked_frame(frame, masks):
     return image
 
 
-def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=None):
+def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=None, notify=False, recipient_id=None):
     track, _, score, box = observation
     key = f"{run['id']}/{track}/{rule['taxon_id']}"
     if db.execute("SELECT 1 FROM detection WHERE run_id=? AND track_key=?", (run["id"], track)).fetchone():
@@ -63,9 +63,10 @@ def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=
     days = db.execute("SELECT evidence_days FROM site WHERE id=1").fetchone()[0]
     db.execute("INSERT INTO evidence VALUES(?,?,'photo',?,?,?,?,?)",
                (evidence, incident, object_key, sha, state, detail, created + days * DAY))
-    if observed is None and rule["level"] in ("high", "critical"):
+    if notify and rule["level"] in ("high", "critical"):
         for recipient in db.execute("SELECT p.*,a.role,a.enabled AS active FROM recipient p "
-                                    "JOIN account a ON a.id=p.account_id"):
+                                    "JOIN account a ON a.id=p.account_id WHERE (? IS NULL OR p.id=?)",
+                                    (recipient_id, recipient_id)):
             allowed = entitled(recipient, rule["level"], created)
             db.execute("INSERT INTO delivery(id,incident_id,recipient_id,status,next_attempt_ms,detail) "
                        "VALUES(?,?,?,?,?,?)", (uid(), incident, recipient["id"],
@@ -164,7 +165,9 @@ def process_next(app):
 
             with database(home) as db:
                 for first, obs, rule in encounters.advance(slot, pts, observations):
-                    record(db, home, run, frame, pts, first, obs, rule)
+                    recipient_id = station_recipient(app, db)
+                    record(db, home, run, frame, pts, first, obs, rule,
+                           notify=is_demo or recipient_id is not None, recipient_id=recipient_id)
                 db.execute("UPDATE run SET last_offset_ms=? WHERE id=?", (pts, run["id"]))
         if not is_demo and frames:
             timeline.save_timeline(path, frames)

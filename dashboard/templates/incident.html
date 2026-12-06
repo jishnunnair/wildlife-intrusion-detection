@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}Incident {{ incident.id }}{% endblock %}
-{% block head %}{% if deliveries|selectattr('status','in',['pending','leased'])|list %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block head %}{% if deliveries|selectattr('status','in',['pending','leased','retry'])|list %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
 {% block content %}
 <nav>{% if incident.upload_id %}<a href="{{ url_for('index') }}">Uploaded videos</a> / <a href="{{ url_for('job',run_id=incident.run_id) }}">Processing status</a>{% elif config.get('REAL_MODEL') %}<a href="{{ url_for('live_page') }}">Live monitoring</a>{% endif %} / Incident</nav>
 <div class="pagehead"><div><p class="eyebrow">{{ 'Uploaded video' if incident.upload_id else 'Live camera' }} · {{ 'Scripted detector' if demo_mode else 'AI Wildlife Detector' }}</p><h1>{{ incident.raw_label }}</h1><p class="muted">Incident <code>{{ incident.id }}</code></p></div><span class="severity">{{ incident.level|upper }}</span></div>
@@ -12,10 +12,14 @@
 <dl class="facts">{% if incident.upload_id %}<div><dt>Clip time</dt><dd>{{ incident.confirmed_offset_ms|cliptime }}</dd></div>{% else %}<div><dt>Observed</dt><dd>{{ incident.observed_ms|utctime }}</dd></div><div><dt>Camera</dt><dd>{{ incident.source_name }}</dd></div>{% endif %}<div><dt>Detector score</dt><dd>{{ '%.0f'|format(incident.score*100) }}%</dd></div></dl>
 </section>
 <section class="panel inset"><h2>Telegram notification</h2>
-<p>{{ ('Local simulator' if local_sender else 'Private Telegram chat') if incident.upload_id else 'Live laboratory delivery is disabled.' }}</p>
-{% for item in deliveries %}<p><strong>{{ 'Simulated acceptance' if local_sender and item.status=='accepted' else item.status|capitalize }}</strong>
-{% if item.detail and not (local_sender and item.status=='accepted') %}<small>{{ item.detail }}</small>{% endif %}</p>
-{% else %}<p>No eligible recipients.</p>{% endfor %}
+<p>{{ ('Local simulator' if local_sender else 'Private Telegram chat') if demo_mode else 'Station delivery history' }}</p>
+{% for item in deliveries %}<p><strong>{{ ('Simulated acceptance' if item.detail=='Simulated locally' else 'Telegram API accepted') if item.status=='accepted' else item.status|capitalize }}</strong>
+{% if item.detail and item.status!='accepted' %}<small>{{ item.detail }}</small>{% endif %}
+{% if item.status=='retry' %}<br>Next attempt {{ item.next_attempt_ms|utctime }}{% endif %}
+{% if item.attempts %}<br>Attempts {{ item.attempts }}{% if item.last_attempt_ms %} · {{ item.last_attempt_ms|utctime }}{% endif %}{% endif %}
+{% if item.status=='accepted' and item.detail!='Simulated locally' %}<br>Telegram message ID {{ item.telegram_message_id }}{% endif %}</p>
+{% else %}<p>{{ 'Only High and Critical incidents generate notifications.' if incident.level=='medium' else
+                 'No Telegram delivery was queued for this incident.' }}</p>{% endfor %}
 <dl class="stack"><dt>Linked incident ID</dt><dd><code>{{ incident.id }}</code></dd><dt>Analyzed</dt><dd>{{ incident.created_ms|utctime }}</dd><dt>Policy</dt><dd>{{ incident.policy_id }} · {{ incident.source_location }}</dd></dl></section></div>
 {% if incident.upload_id %}<section class="panel player"><h2>Source video</h2><p>{{ incident.source_name }} · Privacy-filtered playback · {{ incident.duration_ms|cliptime }}</p>
 {% if incident.upload_expiry and incident.upload_expiry <= now_ms %}<p>Source video retention elapsed.</p>

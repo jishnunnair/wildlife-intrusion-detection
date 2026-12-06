@@ -1,4 +1,5 @@
 """Camera lifecycle regression with synthetic frames and a disposable station."""
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,10 +10,13 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
+from src.backend import demo
+from src.backend.analysis import process_next
 from src.backend.app import create_app
 from src.backend.capture import CameraReader
 from src.backend.live import camera_reference, camera_source
 from src.backend.media import Problem
+from src.backend.notifications import TelegramSender, dispatch_next
 from src.backend.store import create_account, database, initialize, now
 from src.station.model import Animal
 
@@ -112,6 +116,107 @@ class CameraTests(unittest.TestCase):
     def incident(self):
         with database(self.home) as db:
             return db.execute("SELECT id FROM incident").fetchone()
+
+    def test_station_telegram_commissions_and_sends_live_and_recorded_evidence_once(self):
+        policy = self.home / "test-policy.json"
+        policy.write_text(policy.read_text(encoding="utf-8").replace('"external_alerts":false',
+                                                                     '"external_alerts":true'), encoding="utf-8")
+        sender = TelegramSender("100:fixture-token")
+        with patch("src.backend.registry.register_model", return_value=FakeDetector()):
+            self.app = create_app(self.home, model_manifest="fake", policy_path=policy,
+                                  sender=sender, telegram_chat_id=70)
+        self.monitor = self.app.extensions["live_monitor"]
+        self.admin = self.login("Admin")
+        self.assertIn(b"recipient is unavailable", self.admin.get("/settings/telegram").data)
+        with database(self.home) as db:
+            account = db.execute("SELECT id FROM account WHERE role='admin'").fetchone()[0]
+            db.execute("INSERT INTO recipient VALUES('test-recipient',?,70,70,1,1,1,NULL)", (account,))
+        self.assertEqual(self.login("Viewer").get("/settings/telegram").status_code, 403)
+        self.assertEqual(self.admin.post("/settings/telegram").status_code, 403)
+        self.assertIn(b"Test delivery is required", self.admin.get("/settings/telegram").data)
+        demo.build_clips(self.home)
+        body = (self.home / "fixtures/positive.mp4").read_bytes()
+
+        def analyze(key):
+            result = self.post(self.admin, "/uploads", request_key=key, file=(io.BytesIO(body), "trail.mp4"))
+            self.assertEqual(result.status_code, 303, result.data)
+            with patch("src.station.model.Tracker", FakeTracker):
+                self.assertTrue(process_next(self.app))
+            self.assertIn(b"Completed", self.admin.get(result.location).data)
+
+        with patch("src.backend.notifications.requests.post") as post:
+            analyze("before-test")
+            self.assertFalse(dispatch_next(self.app))
+            with database(self.home) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM incident").fetchone()[0], 1)
+                self.assertEqual(db.execute("SELECT count(*) FROM delivery").fetchone()[0], 0)
+            post.assert_not_called()
+            post.return_value.status_code = 401
+            post.return_value.json.return_value = {"ok": False, "error_code": 401}
+            denied = self.post(self.admin, "/settings/telegram")
+            self.assertIn(b"Telegram rejected the bot token", denied.data)
+            self.assertIn(b"Test delivery is required", denied.data)
+            self.assertFalse(dispatch_next(self.app))
+            post.reset_mock()
+            post.return_value.status_code = 200
+            post.return_value.json.side_effect = [
+                {"ok": True, "result": {"message_id": number}} for number in (101, 102, 103)
+            ]
+            test = self.post(self.admin, "/settings/telegram")
+            self.assertIn(b"Enabled for confirmed High and Critical threats.", test.data)
+            self.assertIn(b"Message ID 101", test.data)
+            self.assertTrue(post.call_args.args[0].endswith("/sendMessage"))
+            self.assertNotIn(b"fixture-token", test.data)
+            self.assertEqual(self.post(self.admin, "/settings/telegram").status_code, 409)
+
+            analyze("after-test")
+            self.assertTrue(dispatch_next(self.app))
+            data = post.call_args.kwargs["data"]
+            for field in ("Uploaded video", "trail.mp4", "Laboratory upload", "Clip time", "Analyzed", "Incident"):
+                self.assertIn(field, data["caption"])
+            with database(self.home) as db:
+                db.execute("UPDATE rule SET level='medium' WHERE level='high'")
+            analyze("medium")
+            self.assertFalse(dispatch_next(self.app))
+
+            self.monitor.reader = lambda *_: FakeCamera(30, Event())
+            self.monitor.tracker = FakeTracker
+            result = self.post(self.admin, "/live/cameras", name="Trail camera", location="West gate",
+                               kind="usb", reference="0", enabled="1", masks="[[[0,0],[0.2,0],[0.2,1],[0,1]]]")
+            self.assertEqual(result.status_code, 303)
+            with database(self.home) as db:
+                camera = db.execute("SELECT id FROM camera").fetchone()[0]
+                db.execute("UPDATE rule SET level='critical' WHERE level='medium'")
+            self.assertEqual(self.post(self.admin, "/live/start", camera_id=camera).status_code, 303)
+            self.until(lambda: dispatch_next(self.app))
+            self.stop()
+            self.assertFalse(dispatch_next(self.app))
+            self.assertEqual(post.call_count, 3)
+            self.assertTrue(post.call_args.args[0].endswith("/sendPhoto"))
+            data = post.call_args.kwargs["data"]
+            self.assertEqual(data["chat_id"], 70)
+            for field in ("DEMO", "CRITICAL", "Live webcam", "elephant", "92.0%", "Trail camera",
+                          "West gate", "Observed"):
+                self.assertIn(field, data["caption"])
+            self.assertNotIn("Clip time", data["caption"])
+            photo = post.call_args.kwargs["files"]["photo"][1]
+            image = cv2.imdecode(np.frombuffer(photo, np.uint8), cv2.IMREAD_COLOR)
+            self.assertLess(int(image[50, 8].max()), 5)
+
+            with database(self.home) as db:
+                delivered = db.execute("SELECT incident_id FROM delivery WHERE telegram_message_id=103").fetchone()[0]
+                self.assertEqual(db.execute("SELECT count(*) FROM attempt").fetchone()[0], 2)
+                self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
+            self.assertIn(delivered, data["caption"])
+            self.assertIn(b"Telegram message ID 103", self.admin.get(f"/incidents/{delivered}").data)
+            with patch("src.backend.registry.register_model", return_value=FakeDetector()):
+                restarted = create_app(self.home, model_manifest="fake", policy_path=policy,
+                                       sender=sender, telegram_chat_id=70)
+                rotated = create_app(self.home, model_manifest="fake", policy_path=policy,
+                                     sender=TelegramSender("100:rotated-token"), telegram_chat_id=70)
+            with database(self.home) as db:
+                self.assertEqual(restarted.config["STATION_TELEGRAM"].commissioned_recipient(db), "test-recipient")
+                self.assertIsNone(rotated.config["STATION_TELEGRAM"].commissioned_recipient(db))
 
     def test_reconnect_resets_votes_and_history_preserves_source(self):
         released = [Event(), Event()]

@@ -1,0 +1,32 @@
+# Regional Telegram alert network
+
+The regional network is a free extension to the local laboratory station. Every registered user has the same controls and eligibility. The finalized SRS still governs the single-site prototype. The regional extension uses the existing ONNX YOLOv8 detector, ByteTrack, confirmation window and privacy masks. A compatible YOLOv8s export can use the same manifest interface after training and export. The station can map several cameras to a region and continues to run one active live source per station.
+
+## Launch on Windows
+
+Run from the working repository with the existing station environment. Keep the station's private state directory outside the repository. Use a private copy of the laboratory policy with `"external_alerts": true` to enable regional camera photos. Start after the training protection window if loading the model would compete for resources.
+
+```powershell
+$env:TELEGRAM_BOT_TOKEN = Read-Host -MaskInput 'Bot token'
+.\.venv\Scripts\python.exe -m src.backend --regional-telegram --model outputs/runs/wildlife62-export/model.json --policy 'path/to/private-policy.json'
+```
+
+Use the token for the intended bot, verified with BotFather. The first launch prompts for a local administrator if the station store has no accounts. Open [Regional admin](http://127.0.0.1:5000/admin) and sign in. A station launched without a model can still enroll users and display the panel. Start it with `--regional-telegram` alone to do that. To inspect the panel offline, launch the named-account station without regional Telegram.
+
+1. In **District Management** and **Region Management**, review place names and availability. The seed data contains Pathanamthitta, Malayalappuzha, and Cheenkalthadam. Mannar Colony is an inactive placeholder. Confirm its identity and spelling locally before renaming or activating it. Official records confirm the first two names. [Pathanamthitta district list](https://pathanamthitta.nic.in/en/blocks-and-panchayats-2/) · [Kerala polling station list](https://sec.kerala.gov.in/public/ps/ps/bdf1eda0-0625-434c-8cbf-3366688ed614)
+2. Create or test cameras from the existing live console. Assign each camera to a region in **Camera Management**. Verify the station's privacy polygons and masked preview before enabling camera notifications.
+3. In Telegram, open the intended bot privately and send `/start`. Choose **Select Region**, review the consent text, choose a district and confirm a region. Repeat for additional regions. **My Regions** removes selections. **Notification Settings** offers **Enable Alerts**, **Disable Alerts**, and consent withdrawal. The admin panel's **User Management** can remove selections or suspend a registration. Users add their own regions.
+4. Enable **Automatic regional camera alerts** in **Settings** only for the authorized lab trial. With two authorized private chats in different regions, check a positive case, a negative case and a region removal. Compare the masked photo, source and incident ID with the dashboard. Record actual receipt independently of Telegram API acceptance.
+5. The **Broadcast Centre** previews DEMO messages for selected regions or for all consenting registered users whose alerts are enabled. For an approved broadcast trial, restart with the additional `--allow-regional-broadcasts` flag and enable broadcasts in **Settings**. Preview the message and audience, then confirm. Confirmation keeps the previewed audience and rechecks eligibility. Broadcast delivery is disabled by default. Leave it disabled until explicitly approved and tested.
+
+The previous `--telegram` single-chat workflow remains available with its existing commissioning step. If both options run on the same station, its legacy scheduled camera delivery takes precedence for an overlapping chat so that chat gets one copy. Recorded upload alerts continue to use the existing private workflow. Regional automatic notifications come from live confirmed camera incidents.
+
+## Data and delivery
+
+SQLite upgrades the original database with an additive transactional migration. It keeps the previous account, camera, incident and legacy delivery records. Before deploying, take a copy of the private station store during a maintenance window. The admin panel uses the existing administrator session and CSRF checks. It shows opaque user references while the local database retains the user IDs supplied by Telegram. The bot stores the chat ID after the user consents in a private chat with matching sender and chat IDs. Consent gates delivery and can be withdrawn.
+
+Confirmed High and Critical encounters queue per-user intents in the same SQLite transaction as the incident. Alerts contain the animal, confidence, severity, camera, district, region, UTC observation time, safety guidance, incident ID and masked JPEG. Missing evidence or an empty privacy mask configuration fails the regional delivery and appears in **Alert History**. The queue deduplicates by message and recipient, expires camera alerts after five minutes and lets approved broadcasts retry for one hour. By default the regional worker spaces outbound sends at least 200 ms apart and sends to a given chat at least one second apart. Retryable attempts are bounded. Telegram HTTP 429 pauses the entire regional delivery worker for the server's requested interval. HTTP 403 blocks delivery until the user privately sends `/start` again. An uncertain or interrupted dispatch needs manual reconciliation using the visible incident ID. It is never automatically replayed.
+
+Removing a region or disabling alerts cancels eligible queued work immediately. A transmission already handed to Telegram can complete, and a cancelled in-flight operation cannot retry. Polling saves the update offset with each user change. One process per bot token can poll on the same host account, even across state directories. A Telegram polling conflict stops the competing poller and pauses delivery on that station. Switching tokens resets the polling cursor, turns regional delivery off, and requires affected users to open the new bot privately. A pending reply can be recovered using `/start`; committed user changes are kept.
+
+The regional queue is designed for the single laboratory station. Actual camera-to-Telegram delivery, sustained fan-out capacity and field performance require separate validation. DEMO messages identify a laboratory prototype. Telegram copies are governed by Telegram's own retention. [Telegram Bot API](https://core.telegram.org/bots/api)

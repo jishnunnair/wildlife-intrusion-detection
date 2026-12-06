@@ -1,0 +1,306 @@
+"""Regional integration tests using temporary SQLite stores and a mocked Bot API."""
+import tempfile
+import unittest
+from pathlib import Path
+from threading import Event
+from unittest.mock import Mock, patch
+
+import cv2
+import numpy as np
+
+from src.backend.analysis import EncounterWindow, record
+from src.backend.app import create_app
+from src.backend.notifications import TelegramSender
+from src.backend.regional import dispatch_regional, enqueue_incident, recover_deliveries
+from src.backend.regional_admin import PAGES
+from src.backend.regional_bot import BotError, RegionalBot
+from src.backend.store import ROOT, create_account, database, initialize, now
+
+
+class RegionalTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        initialize(self.home)
+        self.sender = TelegramSender("100:test-token")
+        self.bot = RegionalBot(self.home, self.sender.token)
+        self.bot.prepare()
+        self.api = Mock(return_value={})
+        self.bot.call = self.api
+        self.update = 0
+        with database(self.home) as db:
+            self.admin_id = create_account(db, "admin", "example-password", "admin")
+            create_account(db, "viewer", "example-password", "viewer")
+            db.execute("INSERT INTO taxon VALUES('elephant','elephant','wildlife')")
+            db.execute("INSERT INTO model VALUES('model','Model',?,'','','')", ("a" * 64,))
+            db.execute("""
+                INSERT INTO camera(id,site_id,name,location,kind,locator_ref,zone_json,masks_json,enabled)
+                VALUES('cam',1,'Gate camera','Gate','usb','0','[]','[]',1),
+                      ('cam2',1,'Road camera','Road','usb','1','[]','[]',1)
+            """)
+            db.execute("INSERT INTO camera_region VALUES('cam',1),('cam2',1)")
+            db.execute("UPDATE regional_settings SET alerts=1 WHERE id=1")
+            db.execute("""
+                INSERT INTO run(id,site_id,camera_id,requested_by,model_id,mode,source_name,source_location,
+                                zone_json,masks_json,settings_json,state,created_ms)
+                VALUES('run',1,'cam',?,'model','lab','Gate camera','Gate',
+                       '[[0,0],[1,0],[1,1],[0,1]]','[[[0,0],[0.3,0],[0.3,1],[0,1]]]','{}','running',?)
+            """, (self.admin_id, now()))
+        self.app = create_app(self.home, regional_sender=self.sender)
+        self.app.config["REGIONAL_CAMERA_ALERTS"] = True
+
+    def telegram(self, chat, action="/start", *, kind="private", sender=None, update_id=None):
+        self.update += 1
+        owner = {"id": chat if sender is None else sender}
+        message = {"chat": {"id": chat, "type": kind}, "message_id": self.update}
+        update = {"update_id": self.update if update_id is None else update_id}
+        if action.startswith("/"):
+            update["message"] = {**message, "from": owner, "text": action}
+        else:
+            update["callback_query"] = {"id": str(self.update), "from": owner, "message": message, "data": action}
+        self.bot.handle(update)
+        return self.api.call_args.kwargs if self.api.call_args else {}
+
+    def join(self, chat, *regions):
+        self.telegram(chat)
+        self.telegram(chat, "consent")
+        for region in regions:
+            self.telegram(chat, f"join:{region}")
+
+    def login(self, name="admin"):
+        client = self.app.test_client()
+        client.get("/login")
+        self.assertEqual(self.post(client, "/login", username=name, password="example-password").status_code, 303)
+        return client
+
+    def post(self, client, path, **values):
+        with client.session_transaction() as session:
+            csrf = session["csrf"]
+        return client.post(path, data={"csrf": csrf, **values})
+
+    def encounter(self, track="track", level="high"):
+        frame = np.full((100, 150, 3), 220, dtype=np.uint8)
+        rule = {"name": "elephant", "taxon_id": "elephant", "level": level, "min_score": 0.5}
+        with database(self.home) as db:
+            run = db.execute("SELECT * FROM run WHERE id='run'").fetchone()
+            observation = (track, 0, 0.93, (0.5, 0.1, 0.9, 0.8))
+            detector = EncounterWindow(run, {0: rule})
+            for slot in range(8):
+                for first, obs, chosen in detector.advance(slot, slot * 200, [observation]):
+                    record(db, self.home, run, frame, slot * 200, first, obs, chosen,
+                           observed=now(), regional_notify=True)
+
+    def deliveries(self):
+        with database(self.home) as db:
+            return [tuple(r) for r in db.execute("""
+                SELECT s.chat_id,q.status FROM regional_delivery q JOIN subscriber s ON s.id=q.subscriber_id
+                ORDER BY q.id
+            """)]
+
+    def test_private_registration_consent_navigation_and_multiple_regions(self):
+        self.telegram(999, kind="group")
+        self.telegram(998, sender=997)
+        self.assertIn("My Regions", str(self.telegram(101)["reply_markup"]))
+        with database(self.home) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM subscriber").fetchone()[0], 0)
+        self.assertIn("store your private", self.telegram(101, "districts:0")["text"])
+        self.assertIn("Pathanamthitta", str(self.telegram(101, "consent")["reply_markup"]))
+        chooser = str(self.telegram(101, "regions:1:0")["reply_markup"])
+        self.assertIn("Malayalappuzha", chooser)
+        self.assertIn("Cheenkalthadam", chooser)
+        self.assertNotIn("Mannar Colony", chooser)
+        self.assertIn("Confirm region", str(self.telegram(101, "region:1")["reply_markup"]))
+        self.telegram(101, "join:1")
+        self.telegram(101, "join:2")
+        self.telegram(101, "join:2", update_id=self.update)
+        my_regions = str(self.telegram(101, "subs:0")["reply_markup"])
+        self.assertIn("Malayalappuzha", my_regions)
+        self.assertIn("Cheenkalthadam", my_regions)
+        self.telegram(101, "leave:1")
+        self.assertNotIn("Malayalappuzha", str(self.telegram(101, "subs:0")["reply_markup"]))
+        self.assertIn("Disable Alerts", str(self.telegram(101, "settings")["reply_markup"]))
+        self.telegram(101, "pause")
+        self.assertIn("Enable Alerts", str(self.telegram(101, "settings")["reply_markup"]))
+        self.telegram(101, "resume")
+        self.telegram(101, "revoke")
+        with database(self.home) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM subscription").fetchone()[0], 0)
+            self.assertIsNone(db.execute("SELECT consent_ms FROM subscriber").fetchone()[0])
+
+    def test_confirmed_camera_alert_isolated_deduplicated_and_masked(self):
+        self.join(101, 1, 2)
+        self.join(102, 2)
+        self.telegram(103)
+        self.encounter(level="medium")
+        self.assertFalse(self.deliveries())
+        self.encounter("high", "high")
+        with database(self.home) as db:
+            row = db.execute("SELECT * FROM regional_message").fetchone()
+            run = db.execute("SELECT * FROM run").fetchone()
+            enqueue_incident(db, run, row["incident_id"], now(), now(), {"name": "elephant", "level": "high"}, 0.93)
+        self.assertEqual(self.deliveries(), [(101, "pending")])
+        with patch("src.backend.notifications.requests.post") as api:
+            api.return_value.status_code = 200
+            api.return_value.json.return_value = {"ok": True, "result": {"message_id": 321}}
+            self.assertTrue(dispatch_regional(self.app))
+            self.assertFalse(dispatch_regional(self.app))
+        args, kwargs = api.call_args
+        self.assertTrue(args[0].endswith("/sendPhoto"))
+        caption = kwargs["data"]["caption"]
+        for part in ("DEMO", "HIGH", "elephant", "93.0%", "Pathanamthitta / Malayalappuzha",
+                     "Gate camera", "Observed", "Keep your distance", row["incident_id"]):
+            self.assertIn(part, caption)
+        image = cv2.imdecode(np.frombuffer(kwargs["files"]["photo"][1], np.uint8), cv2.IMREAD_COLOR)
+        self.assertLess(image[:, :35].max(), 12)
+        self.assertGreater(image[:, -20:].mean(), 150)
+        self.assertEqual(self.deliveries(), [(101, "accepted")])
+
+    def test_camera_without_privacy_masks_cannot_send_evidence(self):
+        self.join(101, 1)
+        with database(self.home) as db:
+            db.execute("UPDATE run SET masks_json='[]'")
+        self.encounter()
+        with patch.object(self.sender, "send") as send:
+            self.assertTrue(dispatch_regional(self.app))
+            send.assert_not_called()
+        self.assertEqual(self.deliveries(), [(101, "failed")])
+        with database(self.home) as db:
+            self.assertEqual(db.execute("SELECT detail FROM regional_delivery").fetchone()[0],
+                             "Camera privacy masks are required")
+
+    def test_polling_cursor_resumes_and_conflict_pauses_delivery(self):
+        self.join(101, 1)
+        self.encounter()
+        restarted = RegionalBot(self.home, self.sender.token)
+        restarted.prepare()
+        self.app.config["REGIONAL_POLL_READY"] = restarted.ready
+        offsets = []
+
+        def poll(method, **data):
+            if method != "getUpdates":
+                return True
+            offsets.append(data["offset"])
+            if len(offsets) == 1:
+                return []
+            raise BotError(409)
+
+        restarted.call = Mock(side_effect=poll)
+        with self.assertLogs(level="ERROR"):
+            restarted.poll(Event())
+        self.assertEqual(offsets, [self.update + 1] * 2)
+        self.assertFalse(restarted.ready.is_set())
+        with patch.object(self.sender, "send") as send:
+            self.assertFalse(dispatch_regional(self.app))
+            send.assert_not_called()
+
+    def test_unsubscribe_rejoin_cannot_restore_queued_alert(self):
+        self.join(101, 1)
+        self.encounter()
+        self.telegram(101, "leave:1")
+        self.telegram(101, "join:1")
+        self.assertEqual(self.deliveries(), [(101, "suppressed")])
+        with patch.object(self.sender, "send") as send:
+            self.assertFalse(dispatch_regional(self.app))
+            send.assert_not_called()
+
+    def test_retry_after_blocked_users_and_interrupted_send(self):
+        self.join(101, 1)
+        self.encounter()
+        with patch.object(self.sender, "send", return_value=("retry", None, "Rate limited", 429, 15)):
+            self.assertTrue(dispatch_regional(self.app))
+            self.assertFalse(dispatch_regional(self.app))
+        initialize(self.home)
+        self.assertEqual(self.deliveries(), [(101, "retry")])
+        with database(self.home) as db:
+            self.assertGreater(db.execute("SELECT due_ms FROM regional_delivery").fetchone()[0], now() + 10_000)
+            db.execute("UPDATE regional_delivery SET due_ms=0")
+            db.execute("UPDATE regional_settings SET next_send_ms=0")
+            db.execute("UPDATE subscriber SET next_send_ms=0")
+        with patch.object(self.sender, "send", return_value=("failed", None, "Private chat blocked", 403, None)):
+            self.assertTrue(dispatch_regional(self.app))
+        self.encounter("blocked")
+        self.assertEqual(self.deliveries(), [(101, "failed")])
+        self.telegram(101)
+        self.encounter("reopened")
+        with database(self.home) as db:
+            delivery = db.execute("SELECT id FROM regional_delivery WHERE status='pending'").fetchone()[0]
+            db.execute("UPDATE regional_delivery SET status='leased',lease_until_ms=? WHERE id=?", (now() + 10_000, delivery))
+            db.execute("INSERT INTO regional_attempt(delivery_id,sequence_no,started_ms) VALUES(?,1,?)", (delivery, now()))
+            recover_deliveries(db, now(), interrupted=True)
+        self.assertEqual(self.deliveries(), [(101, "failed"), (101, "uncertain")])
+        self.assertFalse(dispatch_regional(self.app))
+
+    def test_withdraw_during_network_rejection_suppresses_retry(self):
+        self.join(101, 1)
+        self.encounter()
+
+        def reject_after_withdrawal(*_):
+            self.telegram(101, "revoke")
+            self.join(101, 1)
+            return "retry", None, "Connection timed out", None, 2
+
+        with patch.object(self.sender, "send", side_effect=reject_after_withdrawal):
+            self.assertTrue(dispatch_regional(self.app))
+        self.assertEqual(self.deliveries(), [(101, "suppressed")])
+
+    def test_admin_roles_region_and_camera_management(self):
+        admin, viewer = self.login(), self.login("viewer")
+        for section in PAGES:
+            path = "/admin" if section == "overview" else "/admin/" + section
+            self.assertEqual(admin.get(path).status_code, 200, path)
+            self.assertEqual(viewer.get(path).status_code, 403, path)
+        self.assertEqual(self.post(viewer, "/admin/districts", name="Other", active="1").status_code, 403)
+        self.assertEqual(admin.post("/admin/districts", data={"name": "Other"}).status_code, 403)
+        self.assertEqual(self.post(admin, "/admin/districts", name="Other", active="1").status_code, 303)
+        self.assertEqual(self.post(admin, "/admin/regions", name="Hill", district="2", active="1",
+                                   notifications="1").status_code, 303)
+        self.assertEqual(self.post(admin, "/admin/cameras", id="cam2", region="4").status_code, 303)
+        self.join(101, 1)
+        self.encounter(level="critical")
+        self.assertEqual(self.post(admin, "/admin/regions", id="1", name="Malayalappuzha",
+                                   active="1").status_code, 303)
+        self.assertEqual(self.deliveries(), [(101, "suppressed")])
+        with database(self.home) as db:
+            self.assertEqual(db.execute("SELECT region_id FROM camera_region WHERE camera_id='cam2'").fetchone()[0], 4)
+            self.assertEqual(db.execute("SELECT count(*) FROM pragma_foreign_key_check").fetchone()[0], 0)
+
+    def test_broadcast_preview_confirmation_and_selected_audience(self):
+        admin = self.login()
+        self.join(101, 1, 2)
+        self.join(102, 2)
+        self.join(103, 1)
+        result = self.post(admin, "/admin/broadcasts", action="preview", audience="regions", region="1",
+                           message="Training exercise.")
+        self.assertEqual(result.status_code, 303)
+        self.assertIn(b"2 eligible registered users", admin.get(result.location).data)
+        draft = result.location.split("preview=")[1]
+        self.assertEqual(self.post(admin, "/admin/broadcasts", action="confirm", id=draft).status_code, 409)
+        self.assertFalse(dispatch_regional(self.app))
+        self.app.config["REGIONAL_BROADCASTS"] = True
+        self.assertEqual(self.post(admin, "/admin/settings", alerts="1", broadcasts="1").status_code, 303)
+        self.telegram(103, "leave:1")
+        self.join(104, 1)
+        self.assertEqual(self.post(admin, "/admin/broadcasts", action="confirm", id=draft).status_code, 303)
+        self.assertEqual(self.post(admin, "/admin/broadcasts", action="confirm", id=draft).status_code, 303)
+        with patch.object(self.sender, "send", return_value=("accepted", 7, "Accepted", 200, None)) as send:
+            self.assertTrue(dispatch_regional(self.app))
+            self.assertFalse(dispatch_regional(self.app))
+        send.assert_called_once_with(101, "DEMO · Wildlife alert network\nTraining exercise.", None, 1)
+        result = self.post(admin, "/admin/broadcasts", action="preview", audience="all", message="Lab update.")
+        self.assertIn(b"4 eligible registered users", admin.get(result.location).data)
+
+    def test_version_one_migrates_without_changing_legacy_recipient(self):
+        legacy = self.home / "legacy"
+        legacy.mkdir()
+        with database(legacy) as db:
+            db.executescript((ROOT / "database/schema.sql").read_text(encoding="utf-8"))
+            account = create_account(db, "legacy", "example-password", "admin")
+            db.execute("INSERT INTO recipient VALUES('legacy',?,100,100,1,1,1,NULL)", (account,))
+        initialize(legacy)
+        initialize(legacy)
+        with database(legacy) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(tuple(db.execute("SELECT private_chat_id,enabled FROM recipient").fetchone()), (100, 1))
+            self.assertEqual(db.execute("SELECT count(*) FROM region").fetchone()[0], 3)
+            self.assertEqual(db.execute("SELECT count(*) FROM pragma_foreign_key_check").fetchone()[0], 0)

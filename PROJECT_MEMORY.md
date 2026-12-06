@@ -16,7 +16,13 @@ SRS.md v1.0 defines a single-site surveillance product. Operators monitor a webc
 - The offline intake checker runs with `python -m src.training.intake`. It writes per-file evidence and split relationships to the private `outputs/intake/report.json`. Inputs, model files and reports stay out of Git. The checker inspects decoded media, mapped boxes, image-level label evidence, exact duplicates and linked capture groups. Similarity candidates, annotated negatives, rights and species identities need review.
 - On 3 December 2026 the checker found only the tracked instructions in `data/raw/`, empty prepared splits, empty `data/videos/` and `evaluation/`, and no `models/` directory. Counts were zero for wildlife media, mapped boxes, class maps, weights and independent test clips. License and provenance are unknown. Field inference stays disabled while the project awaits real inputs.
 
+## Free regional alert extension
+
+The user approved a free, equal-access regional laboratory network with private Telegram registration, consent, manually selected regions and an administrator panel. The opt-in extension adds districts, regions, camera assignments, user region controls, regional delivery history and broadcast preview and confirmation. Administrators manage registration status and remove regions. Users select their own regions. Pathanamthitta contains active Malayalappuzha and Cheenkalthadam, with Mannar Colony seeded inactive pending local name verification. Broadcasts and automatic regional delivery start disabled. YOLO, ByteTrack, the confirmation rule, the SRS and the private single-recipient workflow are preserved.
+
 ## Verification and next work
+
+On 6 December 2026, the regional extension was verified with 46 serial CPU-only tests, including 10 regional integration tests using synthetic frames and mocked Telegram responses. The regional checks include consent, multiple region choices, withdrawal before dispatch and during retry, camera mapping, regional recipient isolation, deduplication, required privacy masks, migration, admin and CSRF controls, broadcast approval and polling conflict handling. Real Telegram delivery, camera-to-chat end-to-end verification and sustained fan-out remain pending. The reported original prototype stays at approximately 96%. Regional lab functionality is implemented and covered by automated tests. Active YOLOv8s training, datasets, model files and dependencies were outside the change.
 
 On 6 December 2026, 39 local prototype tests passed. The real 62-class YOLOv8n ONNX detector and ByteTrack processed a blank CPU fixture, and the station loaded the lab rules into a disposable database. A webcam index 0 probe returned no frame. No RTSP camera was available for an end-to-end trial.
 

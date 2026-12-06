@@ -34,6 +34,10 @@ Use the existing station Python environment with OpenCV and Supervision. On the 
 
 The same ONNX loader accepts YOLOv8n and compatible YOLOv8s detection exports. Point `--model` to the new manifest once the export is ready, keeping the declared class order and input dimensions consistent with the model and using a compatible lab policy. The live path uses OpenCV CPU inference. Real model and policy assets stay local.
 
+## Use regional Telegram alerts
+
+The free regional laboratory network lets users register by starting the Telegram bot, accept consent and choose their own regions. Sign in to [Regional admin](http://127.0.0.1:5000/admin) to map cameras, manage registered users, inspect delivery outcomes and preview lab broadcasts. Camera alerts and broadcasts require explicit activation. See the [regional launch and verification guide](docs/regional-alerts.md).
+
 ## Check a wildlife dataset
 
 If this checkout already has the original demo environment, refresh it once with `.\.venv\Scripts\python.exe -m pip install -r requirements-app.txt`. The checker uses Pillow and PyYAML in addition to the demo dependencies.

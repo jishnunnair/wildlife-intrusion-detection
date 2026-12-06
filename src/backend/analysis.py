@@ -9,6 +9,7 @@ import numpy as np
 
 from . import demo, media, timeline
 from .notifications import entitled, station_recipient
+from .regional import enqueue_incident
 from .store import DAY, clock_time, database, digest, now, uid
 
 
@@ -24,7 +25,8 @@ def masked_frame(frame, masks):
     return image
 
 
-def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=None, notify=False, recipient_id=None):
+def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=None, notify=False,
+           recipient_id=None, regional_notify=False):
     track, _, score, box = observation
     key = f"{run['id']}/{track}/{rule['taxon_id']}"
     if db.execute("SELECT 1 FROM detection WHERE run_id=? AND track_key=?", (run["id"], track)).fetchone():
@@ -63,6 +65,7 @@ def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=
     days = db.execute("SELECT evidence_days FROM site WHERE id=1").fetchone()[0]
     db.execute("INSERT INTO evidence VALUES(?,?,'photo',?,?,?,?,?)",
                (evidence, incident, object_key, sha, state, detail, created + days * DAY))
+    legacy_chat = None
     if notify and rule["level"] in ("high", "critical"):
         for recipient in db.execute("SELECT p.*,a.role,a.enabled AS active FROM recipient p "
                                     "JOIN account a ON a.id=p.account_id WHERE (? IS NULL OR p.id=?)",
@@ -72,6 +75,10 @@ def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=
                        "VALUES(?,?,?,?,?,?)", (uid(), incident, recipient["id"],
                        "pending" if allowed else "suppressed", created,
                        None if allowed else "Recipient ineligible at confirmation."))
+            if allowed:
+                legacy_chat = recipient["private_chat_id"]
+    if regional_notify:
+        enqueue_incident(db, run, incident, created, observed, rule, score, exclude_chat=legacy_chat)
 
 
 def model_rules(db, run):

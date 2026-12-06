@@ -5,6 +5,7 @@ from flask import Response, abort, g, jsonify, redirect, render_template, reques
 
 from .live import LiveMonitor, camera_reference
 from .media import Problem
+from .regional import cancel_ineligible
 from .store import audit, database, uid
 from src.station.policy import FULL, polygon
 
@@ -72,6 +73,8 @@ def install_live(app):
                                      (*values, camera_id, request.form.get("revision"))).rowcount
                 if not changed:
                     raise Problem("CAMERA_UPDATED", "Reload the page to edit the current camera configuration.", 409)
+            if not enabled:
+                cancel_ineligible(db)
             audit(db, g.user["id"], "camera_saved", "camera", camera_id, "enabled" if enabled else "disabled")
         return redirect(url_for("live_page"), 303)
 

@@ -179,7 +179,8 @@ class LiveMonitor:
                         for first, observation, rule in window.advance(slot, pts, observations):
                             recipient_id = station_recipient(self.app, db)
                             record(db, self.home, run, image, pts, first, observation, rule, observed=observed,
-                                   notify=recipient_id is not None, recipient_id=recipient_id)
+                                   notify=recipient_id is not None, recipient_id=recipient_id,
+                                   regional_notify=config.get("REGIONAL_CAMERA_ALERTS", False))
                         db.execute("UPDATE run SET last_offset_ms=? WHERE id=?", (pts, run["id"]))
                         db.execute("UPDATE camera SET last_frame_ms=? WHERE id=?", (observed, run["camera_id"]))
                     preview = annotate(image, animals, levels, threshold=0.1, track_prefix=f"{generation}/")

@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}{{ pages[section] }} · Regional administration{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='regional.css') }}">{% endblock %}
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
+{% macro flag(name, text, value=false, disabled=false, submitted=1) %}
+  <label class="check"><input type="checkbox" name="{{ name }}" value="{{ submitted }}" {% if value %}checked{% endif %} {% if disabled %}disabled{% endif %}>{{ text }}</label>
+{% endmacro %}
+{% macro camera_status(camera) %}
+  {% if not camera.enabled %}Disabled
+  {% elif camera.last_frame_ms and now_ms - camera.last_frame_ms < 5000 %}Receiving frames
+  {% elif camera.last_frame_ms %}No recent frames
+  {% else %}No frames recorded{% endif %}
+{% endmacro %}
+{% macro pages_control() %}
+  {% if page > 1 or rows|length > page_size %}
+    <nav class="regional-pages" aria-label="Results pages">
+      {% if page > 1 %}<a href="{{ url_for('regional_admin', section=section, page=page-1) }}">← Previous</a>{% endif %}
+      <span>Page {{ page }}</span>
+      {% if rows|length > page_size %}<a href="{{ url_for('regional_admin', section=section, page=page+1) }}">Next →</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endmacro %}
+{% block content %}
+<div class="regional-shell">
+  <aside class="regional-sidebar">
+    <div class="regional-name">Regional alerts</div>
+    <nav aria-label="Regional administration">
+      {% for key, title in pages.items() %}
+        <a href="{{ url_for('regional_admin', section=key) }}" {% if section == key %}aria-current="page"{% endif %}>{{ title }}</a>
+      {% endfor %}
+    </nav>
+  </aside>
+  <section class="regional-content" aria-labelledby="regional-heading">
+    <h1 id="regional-heading">{{ pages[section] }}</h1>
+    {% if section == "overview" %}
+      <div class="regional-metrics">
+        {% for key, title in [('districts','Active districts'),('regions','Active regions'),('cameras','Assigned cameras'),('subscribers','Registered Users')] %}
+          <div class="regional-card"><span>{{ title }}</span><strong>{{ totals[key] }}</strong></div>
+        {% endfor %}
+      </div>
+      <div class="regional-card">
+        <h2>Delivery outcomes</h2>
+        {% for row in outcomes %}<p>{{ row.status|capitalize }} <strong>{{ row.total }}</strong></p>
+        {% else %}<p>No confirmed regional deliveries yet.</p>{% endfor %}
+        <a href="{{ url_for('regional_admin', section='alerts') }}">Open alert history →</a>
+      </div>
+    {% elif section in ['districts','regions'] %}
+      {% set entries = districts if section == 'districts' else regions %}
+      {% for entry in [none] + entries %}
+        <form class="regional-card regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
+          {{ csrf() }}
+          <h2>{{ entry.name if entry else ('Add district' if section == 'districts' else 'Add region') }}</h2>
+          {% if entry %}<input type="hidden" name="id" value="{{ entry.id }}">{% endif %}
+          {% if section == 'regions' %}
+            {% if entry %}<p>{{ entry.district_name }} · {{ entry.cameras }} cameras · {{ entry.subscribers }} registered users</p>
+            {% else %}
+              <label>District <select name="district" required>
+                {% for district in districts %}<option value="{{ district.id }}">{{ district.name }}</option>{% endfor %}
+              </select></label>
+            {% endif %}
+          {% endif %}
+          <label>Name <input name="name" maxlength="80" required value="{{ entry.name if entry else '' }}"></label>
+          {{ flag('active', 'Active', entry.active if entry else true) }}
+          {% if section == 'regions' %}{{ flag('notifications', 'Regional notifications', entry.notifications if entry else true) }}{% endif %}
+          <button>{{ 'Save changes' if entry else 'Add ' ~ ('district' if section == 'districts' else 'region') }}</button>
+        </form>
+      {% endfor %}
+    {% elif section in ['cameras','live'] %}
+      {% if config.get('REAL_MODEL') %}
+        <p><a href="{{ url_for('live_page') }}">{{ 'Open live preview and controls' if section == 'live' else 'Open camera configuration and connection tests' }} →</a></p>
+      {% endif %}
+      {% if section == 'live' %}<p>Monitor state <strong>{{ monitor_state|capitalize }}</strong></p>{% endif %}
+      {% for camera in cameras %}
+        <div class="regional-card">
+          <h2>{{ camera.name }}</h2>
+          <p>{{ camera.kind|upper }} · {{ camera_status(camera)|trim }}
+            {% if camera.last_frame_ms %} · Last frame {{ camera.last_frame_ms|utctime }}{% endif %}</p>
+          {% if section == 'cameras' %}
+            <p>{{ 'Privacy masks configured' if camera.masked else 'Privacy masks required for photo alerts' }}</p>
+            <form class="regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
+              {{ csrf() }}<input type="hidden" name="id" value="{{ camera.id }}">
+              <label>Region <select name="region">
+                <option value="">Unassigned</option>
+                {% for region in regions if (region.active and region.district_active) or region.id == camera.region_id %}
+                  <option value="{{ region.id }}" {% if camera.region_id == region.id %}selected{% endif %} {% if not (region.active and region.district_active) %}disabled{% endif %}>{{ region.district_name }} / {{ region.name }}</option>
+                {% endfor %}
+              </select></label>
+              <button>Save assignment</button>
+            </form>
+          {% elif camera.region_name %}<p>{{ camera.district_name }} / {{ camera.region_name }}</p>{% endif %}
+        </div>
+      {% else %}<div class="regional-card">No cameras configured.</div>{% endfor %}
+    {% elif section == 'users' %}
+      {% for row in rows[:page_size] %}
+        <div class="regional-card">
+          <h2>Registered user <code>{{ row.id }}</code></h2>
+          <p>{{ 'Consented' if row.consent_ms else 'No consent' }}{% if row.paused %} · Alerts disabled{% endif %}{% if row.blocked %} · Bot blocked or chat verification pending{% endif %}</p>
+          <form class="regional-inline" method="post" action="{{ url_for('regional_change', section=section) }}">
+            {{ csrf() }}<input type="hidden" name="id" value="{{ row.id }}">
+            <input type="hidden" name="action" value="status">
+            <input type="hidden" name="enabled" value="{{ 0 if row.enabled else 1 }}">
+            <button class="quiet">{{ 'Suspend registration' if row.enabled else 'Restore registration' }}</button>
+          </form>
+          <ul>
+            {% for region in subscriptions[row.id] %}
+              <li><form class="regional-inline" method="post" action="{{ url_for('regional_change', section=section) }}">
+                {{ csrf() }}<input type="hidden" name="id" value="{{ row.id }}">
+                <input type="hidden" name="region" value="{{ region.id }}">
+                <span>{{ region.district_name }} / {{ region.name }}</span>
+                <button class="quiet" name="action" value="remove">Remove</button>
+              </form></li>
+            {% else %}<li>No selected regions.</li>{% endfor %}
+          </ul>
+        </div>
+      {% else %}<div class="regional-card">No Telegram users have registered yet.</div>{% endfor %}
+      {{ pages_control() }}
+    {% elif section in ['detections','alerts'] %}
+      <div class="regional-card regional-table">
+      {% if section == 'detections' %}
+        <table aria-label="Detections"><thead><tr><th>Animal</th><th>Confidence</th><th>Threat</th><th>Source</th><th>UTC</th><th>Evidence</th></tr></thead>
+          <tbody>{% for row in rows[:page_size] %}
+            <tr><td>{{ row.raw_label }}</td><td>{{ '%.1f'|format(row.score * 100) }}%</td><td>{{ row.level|upper }}</td>
+            <td>{{ row.source_name }}</td><td>{{ (row.observed_ms or row.recorded_ms)|utctime }}</td>
+            <td>{% if row.incident_id %}<a href="{{ url_for('incident', incident_id=row.incident_id) }}">Open incident</a>{% else %}—{% endif %}</td></tr>
+          {% else %}<tr><td colspan="6">No detections recorded.</td></tr>{% endfor %}</tbody>
+        </table>
+      {% else %}
+        <table aria-label="Regional deliveries"><thead><tr><th>Incident / broadcast</th><th>Registered user</th><th>Outcome</th><th>Attempts</th><th>Telegram ID</th></tr></thead>
+          <tbody>{% for row in rows[:page_size] %}
+            <tr><td>{% if row.incident_id %}<a href="{{ url_for('incident', incident_id=row.incident_id) }}">{{ row.incident_id }}</a>
+              {% else %}Broadcast <code>{{ row.message_id }}</code>{% endif %}<small>{{ row.confirmed_ms|utctime }}</small></td>
+            <td><code>{{ row.subscriber_id }}</code></td><td>{{ row.status|capitalize }}{% if row.detail %}<small>{{ row.detail }}</small>{% endif %}
+            {% if row.status == 'retry' %}<small>Due {{ row.due_ms|utctime }}</small>{% endif %}</td>
+            <td>{{ row.attempts }}</td><td>{{ row.telegram_message_id or '—' }}</td></tr>
+          {% else %}<tr><td colspan="5">No regional delivery records.</td></tr>{% endfor %}</tbody>
+        </table>
+      {% endif %}
+      </div>
+      {{ pages_control() }}
+    {% elif section == 'broadcasts' %}
+      {% if not broadcasts_enabled %}<p class="regional-notice">Delivery is disabled. You can still preview a broadcast.</p>{% endif %}
+      {% if draft %}
+        <div class="regional-card">
+          <h2>{{ 'Broadcast queued' if draft.confirmed_ms else 'Review broadcast' }}</h2>
+          <p>{% if targets %}{% for target in targets %}{{ target.district }} / {{ target.name }}{% if not loop.last %}, {% endif %}{% endfor %}
+            {% else %}All consenting registered users{% endif %}</p>
+          {% if not draft.confirmed_ms %}<p>{{ draft.audience }} eligible registered users in this preview</p>{% endif %}
+          <pre class="regional-preview">{{ draft.caption }}</pre>
+          {% if broadcasts_enabled and not draft.confirmed_ms %}
+            <form method="post" action="{{ url_for('regional_change', section=section) }}">
+              {{ csrf() }}<input type="hidden" name="id" value="{{ draft.id }}">
+              <button name="action" value="confirm" {% if not draft.audience %}disabled{% endif %}>Confirm and queue broadcast</button>
+            </form>
+          {% endif %}
+          <a href="{{ url_for('regional_admin', section=section) }}">Compose a new broadcast</a>
+        </div>
+      {% else %}
+        <form class="regional-card regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
+          {{ csrf() }}
+          <label>Message <textarea name="message" maxlength="3000" rows="6" required></textarea></label>
+          <fieldset><legend>Audience</legend>
+            <label class="check"><input type="radio" name="audience" value="regions" required>Selected regions</label>
+            <label class="check"><input type="radio" name="audience" value="all" required>All consenting registered users</label>
+          </fieldset>
+          <fieldset><legend>Regions</legend>
+            {% for region in regions if region.active and region.district_active and region.notifications %}
+              {{ flag('region', region.district_name ~ ' / ' ~ region.name, submitted=region.id) }}
+            {% endfor %}
+          </fieldset>
+          <button name="action" value="preview">Preview broadcast</button>
+        </form>
+      {% endif %}
+    {% elif section == 'settings' %}
+      <form class="regional-card regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
+        {{ csrf() }}
+        <p>Bot enrollment {{ 'configured' if config.get('REGIONAL_SENDER') else 'disabled at launch' }}.</p>
+        {{ flag('alerts', 'Automatic regional camera alerts', settings.alerts and config.get('REGIONAL_CAMERA_ALERTS'), not config.get('REGIONAL_CAMERA_ALERTS')) }}
+        {{ flag('broadcasts', 'Enable approved lab broadcasts', settings.broadcasts and config.get('REGIONAL_BROADCASTS'), not config.get('REGIONAL_BROADCASTS')) }}
+        <button>Save notification settings</button>
+      </form>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

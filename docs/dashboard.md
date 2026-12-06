@@ -131,6 +131,10 @@ Storage    [Evidence days] [Raw upload hours] [Metadata days] [Save]
 
 An existing site preset is the first choice. When none exists, an admin builds the policy here. Show unmapped labels, disabled field classes and excluded categories. Preview a proposed change against a fixture set before activation. Activation records a version and timestamp. Warn that changing an active webcam's policy starts a new session. User management includes revocation and role changes. Telegram displays masked connection state, recipient preferences, test outcome and token-reference configuration. The token remains in the host secret store. Test delivery requires an intentional admin action to a selected enrolled recipient. Empty policy explains “Monitoring available · Danger notifications disabled.” Invalid thresholds, unverified mappings, stale revisions and invalid retention return per-field messages. On mobile use section selector and full-width forms. Never reveal credentials through a copy or reveal control.
 
+## Regional administration
+
+The implemented lab extension adds an administrator-only console at `/admin`. It provides district and region management, camera assignment, user management, live monitoring links, detection and alert history, broadcast previews and settings. The existing live console owns camera configuration, connection tests, preview and start/stop controls. See the [regional administration guide](regional-alerts.md).
+
 ## Review checklist for the design
 
 Walk through three scenarios before coding the pages: a webcam disconnect while an operator is watching, an uploaded clip that produces a Telegram photo and a negative clip that completes with zero alerts. At both target viewport widths, a reviewer should be able to identify source type, source time, policy level, notification status and the person responsible for the final disposition.

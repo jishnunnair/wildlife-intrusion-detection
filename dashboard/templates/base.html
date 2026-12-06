@@ -13,7 +13,9 @@
     <div class="bar">
       <a class="brand" href="{{ url_for('index') }}"><span class="mark" aria-hidden="true"><i></i></span>Wildlife Intrusion Detection</a>
       {% if g.user and not config.OPEN_DEMO %}
-        <div class="account">{% if config.get('REAL_MODEL') and g.user.role == 'admin' %}
+        <div class="account">{% if g.user.role == 'admin' %}
+          <a href="{{ url_for('regional_admin') }}">Regional admin</a>{% endif %}
+          {% if config.get('REAL_MODEL') and g.user.role == 'admin' %}
           <a href="{{ url_for('telegram_settings') }}">Telegram settings</a>{% endif %}<span>{{ g.user.username }} <small>{{ g.user.role }}</small></span>
           <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="quiet">Sign out</button></form>
         </div>

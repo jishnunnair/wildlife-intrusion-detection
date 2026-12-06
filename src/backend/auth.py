@@ -45,7 +45,7 @@ def install(app):
         if request.endpoint not in ("login", "static") and not g.user:
             if request.path.startswith("/api/"):
                 raise Problem("AUTH_REQUIRED", "Sign in to continue.", 401)
-            if request.method == "GET" and request.endpoint in ("incident", "job"):
+            if request.method == "GET" and request.endpoint in ("incident", "job", "regional_admin"):
                 session["return_to"] = request.path
             return redirect(url_for("login"), 303)
         if "csrf" not in session:

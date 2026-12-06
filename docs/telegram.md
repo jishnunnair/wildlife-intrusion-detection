@@ -62,7 +62,11 @@ The Flask laboratory station can send High and Critical photo alerts for confirm
 
 The token stays in the host environment. The local SQLite store holds the administrator-verified chat binding and a fingerprint of the commissioned token. Treat the state directory as private. The dashboard shows the account name, test state, delivery outcomes, attempt counts, retry times and accepted message IDs. Telegram API acceptance records the service response. Human receipt and review are separate.
 
-The station allows one configured private destination per launch. HTTP 429 and connection timeouts before transmission use bounded retries, with at most six attempts. HTTP 429 pauses the destination for the supplied interval. An ambiguous timeout, 5xx response or interrupted send is recorded as uncertain and requires manual reconciliation by incident ID. An invalid token invalidates commissioning. A forbidden delivery also disables the recipient. The worker expires live alerts after five minutes and upload alerts after 24 hours. It sends a labeled text fallback when an evidence photo is unavailable. Bot commands and dashboard-managed recipient enrollment remain planned.
+The station allows one configured private destination per launch. HTTP 429 and connection timeouts before transmission use bounded retries, with at most six attempts. HTTP 429 pauses the destination for the supplied interval. An ambiguous timeout, 5xx response or interrupted send is recorded as uncertain and requires manual reconciliation by incident ID. An invalid token invalidates commissioning. A forbidden delivery also disables the recipient. The worker expires live alerts after five minutes and upload alerts after 24 hours. It sends a labeled text fallback when an evidence photo is unavailable. The regional extension supplies its own bot menu and private self-registration.
+
+## Regional lab network
+
+The optional regional extension adds private self-registration, consent, My Regions, and equal free access to alerts from regions users select. The administrator can preview messages and inspect regional delivery independently of the existing named-account workflow. See the [regional Telegram and admin setup](regional-alerts.md).
 
 ## Queue, retries and operator visibility
 

@@ -4,6 +4,7 @@ import getpass
 import logging
 import os
 import re
+from contextlib import nullcontext
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -15,6 +16,8 @@ from .analysis import process_next
 from .app import create_app
 from .media import check_tools
 from .notifications import TelegramSender, dispatch_next
+from .regional import dispatch_regional, recover_deliveries
+from .regional_bot import RegionalBot
 from .store import audit, create_account, database, exclusive_service, initialize, now, purge_media, uid
 
 
@@ -96,6 +99,7 @@ def recover(home):
         db.execute("UPDATE attempt SET finished_ms=?,result='uncertain' WHERE finished_ms IS NULL", (now(),))
         db.execute("UPDATE delivery SET status='uncertain',lease_until_ms=NULL,detail='Interrupted send; check chat' "
                    "WHERE status='leased'")
+        recover_deliveries(db, now(), interrupted=True)
         originals = {r[0] for r in db.execute("SELECT object_key FROM upload WHERE object_key IS NOT NULL")}
         evidence = {r[0] for r in db.execute("SELECT object_key FROM evidence WHERE object_key IS NOT NULL")}
     # Only service-owned filenames in this dedicated private store are managed.
@@ -109,7 +113,7 @@ def recover(home):
     purge_media(home)
 
 
-def serve(app, port):
+def serve(app, port, bot=None):
     stopped = threading.Event()
 
     def loop(action):
@@ -123,9 +127,17 @@ def serve(app, port):
                     continue
             except (OSError, sqlite3.Error):
                 logging.exception("Local worker could not access its store")
-            stopped.wait(0.35)
+            stopped.wait(0.2 if action is dispatch_regional else 0.35)
 
-    threads = [threading.Thread(target=loop, args=(action,), daemon=True) for action in (process_next, dispatch_next)]
+    actions = [process_next, dispatch_next]
+    if bot:
+        bot.prepare()
+        app.config["REGIONAL_POLL_READY"] = bot.ready
+        actions.append(dispatch_regional)
+    threads = [threading.Thread(target=loop, args=(action,), daemon=True) for action in actions]
+    poller = threading.Thread(target=bot.poll, args=(stopped,), daemon=True) if bot else None
+    if poller:
+        poller.start()
     for thread in threads:
         thread.start()
     try:
@@ -138,12 +150,17 @@ def serve(app, port):
                 worker.join()
         for thread in threads:
             thread.join(timeout=2)
+        if poller:
+            poller.join(timeout=34)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Wildlife Intrusion Detection local console")
     parser.add_argument("--demo", action="store_true", help="enable labeled synthetic fixtures")
     parser.add_argument("--telegram", action="store_true", help="configure laboratory Telegram delivery to a verified private chat")
+    parser.add_argument("--regional-telegram", action="store_true", help="start private regional Telegram enrollment")
+    parser.add_argument("--allow-regional-broadcasts", action="store_true",
+                        help="permit an administrator to enable approved lab broadcasts")
     parser.add_argument("--port", type=int, default=5000)
     parser.add_argument("--add-user", choices=["operator", "viewer"], help="provision a named account and exit")
     parser.add_argument("--state-dir", type=Path, help="private parent directory for local stores")
@@ -156,24 +173,35 @@ def main():
         parser.error("Supply both --model and --policy.")
     if args.telegram and not (args.demo or args.model):
         parser.error("Telegram requires --demo or a station model and policy.")
+    if args.regional_telegram and args.demo:
+        parser.error("Regional Telegram requires the named-account station.")
+    if args.allow_regional_broadcasts and not args.regional_telegram:
+        parser.error("Lab broadcasts require --regional-telegram.")
     os.umask(0o077)
-    root = args.state_dir or Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local/share")) / "WildlifeIntrusion"
+    host_root = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local/share")) / "WildlifeIntrusion"
+    root = args.state_dir or host_root
     profile = ("demo-telegram" if args.telegram else "demo-open") if args.demo else "station"
     home = root.resolve() / profile
-    sender, chat_id = None, None
+    sender, chat_id, regional_sender, bot = None, None, None, None
+    bot_lock = nullcontext()
     try:
         check_tools()
-        if args.telegram:
+        if args.telegram or args.regional_telegram:
             token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
             if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token):
-                parser.error("Configure a valid TELEGRAM_BOT_TOKEN privately before selecting --telegram.")
+                parser.error("Configure a valid TELEGRAM_BOT_TOKEN privately before enabling Telegram.")
+        if args.regional_telegram:
+            regional_sender = TelegramSender(token)
+            bot = RegionalBot(home, token)
+            bot_lock = exclusive_service(host_root / "polling" / bot.fingerprint)
+        if args.telegram:
             sender = TelegramSender(token)
             if args.model:
                 chat = os.environ.get("WILDLIFE_TELEGRAM_CHAT_ID", "").strip()
                 if not re.fullmatch(r"[0-9]{1,16}", chat) or not 0 < int(chat) <= 2**52:
                     parser.error("Configure WILDLIFE_TELEGRAM_CHAT_ID as the verified positive private chat ID.")
                 chat_id = int(chat)
-        with exclusive_service(home):
+        with bot_lock, exclusive_service(home):
             initialize(home)
             if profile == "demo-open" and args.add_user:
                 parser.error("The local demo opens directly. Named accounts belong to the station or Telegram profile.")
@@ -188,12 +216,14 @@ def main():
                 sender=sender,
                 model_manifest=args.model,
                 policy_path=args.policy,
-                telegram_chat_id=chat_id
+                telegram_chat_id=chat_id,
+                regional_sender=regional_sender,
+                allow_regional_broadcasts=args.allow_regional_broadcasts
             )
             if args.telegram:
                 bind_private_chat(home, chat_id)
             recover(home)
-            serve(app, args.port)
+            serve(app, args.port, bot)
     except (RuntimeError, ValueError, EOFError) as error:
         parser.exit(2, f"{error}\n")
     except subprocess.SubprocessError:

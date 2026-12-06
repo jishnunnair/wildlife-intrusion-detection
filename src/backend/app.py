@@ -11,6 +11,7 @@ from werkzeug.exceptions import HTTPException
 
 from . import auth, demo, media
 from .notifications import LocalSender, StationTelegram, install_settings
+from .regional_admin import install_admin
 from .store import ROOT, audit, clock_time, database, digest, initialize, now, uid
 from .uploads import accept
 
@@ -27,7 +28,7 @@ CASE = """SELECT i.*,d.raw_label,d.track_key,d.observed_ms,r.source_name,r.sourc
 
 
 def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, policy_path=None,
-               telegram_chat_id=None):
+               telegram_chat_id=None, regional_sender=None, allow_regional_broadcasts=False):
     home = Path(home).resolve()
     initialize(home)
 
@@ -54,6 +55,7 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
             if not admin:
                 raise RuntimeError("Create the local administrator before starting demo mode.")
             demo.seed(db, admin["id"], app.config["MODEL"], isinstance(app.config["SENDER"], LocalSender))
+    external_alerts = False
     if model_manifest is not None:
         from .registry import register_model
         from .lab_policy import register_policy
@@ -86,7 +88,11 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
             DETECTOR_LOCK=Lock()
         )
 
+    app.config.update(REGIONAL_SENDER=regional_sender,
+                      REGIONAL_BROADCASTS=bool(regional_sender and allow_regional_broadcasts),
+                      REGIONAL_CAMERA_ALERTS=bool(regional_sender and model_manifest and external_alerts))
     auth.install(app)
+    install_admin(app)
     if app.config.get("REAL_MODEL"):
         from .live_routes import install_live
         install_live(app)

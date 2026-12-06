@@ -50,7 +50,10 @@ def initialize(home):
     with database(home) as db:
         if db.execute("PRAGMA user_version").fetchone()[0] == 0:
             db.executescript((ROOT / "database/schema.sql").read_text(encoding="utf-8"))
-        if db.execute("PRAGMA user_version").fetchone()[0] != 1:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version == 1:
+            db.executescript((ROOT / "database/regional.sql").read_text(encoding="utf-8"))
+        elif version != 2:
             raise RuntimeError("Unsupported database version.")
         db.execute("""CREATE TABLE IF NOT EXISTS telegram_commissioning (
             recipient_id TEXT PRIMARY KEY NOT NULL REFERENCES recipient(id),

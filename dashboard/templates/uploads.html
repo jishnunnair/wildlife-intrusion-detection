@@ -17,30 +17,34 @@
     {% if not demo_mode and regions %}
     <fieldset class="upload-region">
       <legend>Regional Telegram notification</legend>
-      <p class="muted">Choose the recording's location and enter privacy masks to route confirmed High and Critical alerts. Messages are labeled DEMO / RECORDED FOOTAGE.</p>
+      <p class="muted">Choose the recording's location for automatic High and Critical alerts. Messages are labeled DEMO / RECORDED FOOTAGE.</p>
       <label for="upload-district">District</label>
-      <select id="upload-district" name="district">
+      <select id="upload-district" name="district" {% if config.REGIONAL_SENDER %}required{% endif %}>
         <option value="">No district selected</option>
         {% for id, name in districts.items() %}<option value="{{ id }}" {% if request.form.get('district') == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
       </select>
       <label for="upload-region">Region</label>
-      <select id="upload-region" name="region">
+      <select id="upload-region" name="region" {% if config.REGIONAL_SENDER %}required{% endif %}>
         <option value="">No region selected</option>
         {% for region in regions %}<option value="{{ region.id }}" data-district="{{ region.district_id }}" {% if request.form.get('region') == region.id|string %}selected{% endif %}>{{ region.district_name }} / {{ region.name }}</option>{% endfor %}
       </select>
-      <label for="upload-masks">Recording privacy masks</label>
-      <textarea id="upload-masks" name="masks" rows="3" aria-describedby="mask-help">{{ request.form.get('masks', '') }}</textarea>
-      <small id="mask-help">Cover private areas throughout the clip. JSON example for the left quarter: <code>[[[0,0],[0.25,0],[0.25,1],[0,1]]]</code></small>
     </fieldset>
-    <script src="{{ url_for('static', filename='upload-region.js') }}" defer></script>
-    {% elif not demo_mode and config.get('STATION_TELEGRAM') %}
-    <div class="upload-region">
-      <label for="upload-masks">Recording privacy masks</label>
-      <textarea id="upload-masks" name="masks" rows="3" aria-describedby="mask-help">{{ request.form.get('masks', '') }}</textarea>
-      <small id="mask-help">Required for Telegram photos. JSON example for the left quarter: <code>[[[0,0],[0.25,0],[0.25,1],[0,1]]]</code></small>
-    </div>
     {% endif %}
-    <button class="primary">{{ 'Analyze & notify' if demo_mode else 'Analyze video' }}</button>
+    {% if not demo_mode %}
+    <details id="mask-editor">
+      <summary>Optional privacy masks</summary>
+      <p>By default the alert image shows the detection box and label on a blank background. Video playback stays in the station.</p>
+      <p>To share a masked image, review the recording and drag rectangles over private areas. The same rectangles cover every frame.</p>
+      <video id="mask-video" controls muted preload="metadata" aria-label="Review the selected recording" width="480"></video>
+      <canvas id="mask-canvas" width="480" height="270" aria-label="Drag to mask a rectangle on the paused frame"></canvas>
+      <button type="button" id="mask-clear">Clear masks</button>
+      <span id="mask-count" aria-live="polite"></span>
+      <label hidden id="mask-confirm"><input type="checkbox" name="masks_reviewed" value="1"> I reviewed the whole clip and the masked image is safe to share.</label>
+      <input type="hidden" id="upload-masks" name="masks">
+    </details>
+    <script src="{{ url_for('static', filename='upload-region.js') }}" defer></script>
+    {% endif %}
+    <button class="primary">{{ 'Analyze & notify' if demo_mode else 'Analyze Video' }}</button>
   </form>
   {% elif not demo_mode and not config.get('REAL_MODEL') %}<p>Inference is unavailable. A validated model and class map are required.</p>
   {% else %}<p>Viewer access allows you to inspect completed jobs and evidence. Uploads require an operator account.</p>{% endif %}
@@ -58,7 +62,7 @@
     {% if alerts and config.get('REGIONAL_INCIDENT_ALERTS') %}
       <p>{{ 'Private testing is active. Regional alerts go only to authorized test recipients.' if config.get('REGIONAL_TEST_ONLY')
             else 'Regional Telegram alerts are enabled for recordings with a selected region.' }}</p>
-    {% else %}<p>Regional Telegram alerts are disabled. The station can still analyze recordings.</p>{% endif %}
+    {% else %}<p>{% if not config.REGIONAL_SENDER %}Regional sender disabled at launch.{% elif not config.POLICY_EXTERNAL_ALERTS %}The loaded policy blocks external alerts.{% elif not alerts %}Automatic delivery is switched off in Regional settings.{% else %}Regional inference unavailable.{% endif %} The station can still analyze recordings.</p>{% endif %}
     {% if config.get('STATION_TELEGRAM') %}<p>Station private-chat delivery is managed in Telegram settings.</p>{% endif %}
     {% if g.user.role == 'admin' %}<a href="{{ url_for('regional_admin', section='settings') }}">Regional alert settings</a>{% endif %}
     {% else %}<h2>Detector setup</h2><p>For the fixture demonstration, launch the application with <code>--demo</code>.</p>{% endif %}

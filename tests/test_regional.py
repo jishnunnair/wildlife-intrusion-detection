@@ -311,7 +311,7 @@ class RegionalTests(unittest.TestCase):
         return self.login()
 
     def submit_clip(self, client, key="upload", **overrides):
-        values = dict(district="1", region="1", masks="[[[0,0],[0.25,0],[0.25,1],[0,1]]]")
+        values = dict(district="1", region="1", masks_reviewed="1", masks="[[[0,0],[0.25,0],[0.25,1],[0,1]]]")
         values.update(overrides)
         data = (self.home / "fixtures/positive.mp4").read_bytes()
         return self.post(client, "/uploads", request_key=key, file=(io.BytesIO(data), "trail.mp4"), **values)
@@ -320,7 +320,7 @@ class RegionalTests(unittest.TestCase):
         with patch("src.station.model.Tracker", FakeTracker):
             self.assertTrue(process_next(self.app))
 
-    def test_uploaded_photo_requires_scope_and_masks_and_routes_to_enabled_subscribers(self):
+    def test_uploaded_photo_validates_masks_and_routes_to_enabled_subscribers(self):
         client = self.station_uploads()
         self.join(101, 1)
         self.join(102, 2)
@@ -328,7 +328,8 @@ class RegionalTests(unittest.TestCase):
         self.telegram(103, "pause")
         self.assertIn(b"Regional Telegram notification", client.get("/").data)
         self.assertEqual(self.submit_clip(client, district="2").status_code, 422)
-        self.assertEqual(self.submit_clip(client, masks="[]").status_code, 422)
+        self.assertEqual(self.submit_clip(client, masks="invalid").status_code, 422)
+        self.assertEqual(self.submit_clip(client, masks_reviewed="").status_code, 422)
         accepted = self.submit_clip(client)
         self.assertEqual(accepted.status_code, 303, accepted.data)
         self.assertEqual(self.submit_clip(client).location, accepted.location)
@@ -355,6 +356,21 @@ class RegionalTests(unittest.TestCase):
             self.assertIn(incident, data["caption"])
             self.assertEqual(db.execute("SELECT count(*) FROM delivery").fetchone()[0], 0)
         self.assertIn(b"Telegram API accepted", client.get("/incidents/" + incident).data)
+
+    def test_default_upload_sends_diagram_without_source_pixels(self):
+        client = self.station_uploads()
+        self.join(101, 1)
+        self.assertEqual(self.submit_clip(client, masks="", masks_reviewed="").status_code, 303)
+        self.process_upload()
+        with patch.object(self.sender, "send", return_value=("accepted", 17, "Accepted", 200, None)) as send:
+            self.assertTrue(dispatch_regional(self.app))
+            self.assertFalse(dispatch_regional(self.app))
+        _, caption, photo, _ = send.call_args.args
+        self.assertIn("DEMO / RECORDED FOOTAGE", caption)
+        image = cv2.imdecode(np.frombuffer(photo, np.uint8), cv2.IMREAD_COLOR)
+        self.assertLess(int(image[:8, :8].max()), 5)  # JPEG ringing near the diagram title
+        self.assertGreater(image.max(), 150)
+        self.assertGreater(np.mean(image.max(axis=2) < 12), .85)
 
     def test_private_scope_pins_upload_mode_and_rechecks_test_authorization(self):
         client = self.station_uploads(private=True)

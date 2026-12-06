@@ -117,7 +117,7 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
         response.headers.update({"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
                                  "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
                                  "Content-Security-Policy": "default-src 'self'; object-src 'none'; "
-                                 "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+                                 "media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
         return response
 
     def upload_page(error=None):
@@ -155,7 +155,7 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
         key = request.headers.get("Idempotency-Key") if request.path.startswith("/api/") else request.form.get("request_key")
         run_id = accept(app, g.user["id"], key, request.files.get("file"),
                         district=request.form.get("district"), region=request.form.get("region"),
-                        raw_masks=request.form.get("masks"))
+                        raw_masks=request.form.get("masks"), masks_reviewed=request.form.get("masks_reviewed") == "1")
         if request.path.startswith("/api/"):
             with database(home) as db:
                 row = db.execute("SELECT upload_id,state FROM run WHERE id=?", (run_id,)).fetchone()

@@ -213,13 +213,25 @@ def install_admin(app):
                 """, (PAGE_SIZE + 1, offset)).fetchall()
             if section == "alerts":
                 context["rows"] = db.execute("""
-                    SELECT q.id,q.subscriber_id,q.status,q.detail,q.telegram_message_id,q.due_ms,m.incident_id,m.id AS message_id,
+                    SELECT q.id,q.subscriber_id,coalesce(q.status,'No eligible recipients') AS status,
+                           q.detail,q.telegram_message_id,q.due_ms,m.incident_id,m.id AS message_id,
                            m.confirmed_ms,(SELECT count(*) FROM regional_attempt a WHERE a.delivery_id=q.id) AS attempts
-                    FROM regional_delivery q JOIN regional_message m ON m.id=q.message_id
+                    FROM regional_message m LEFT JOIN regional_delivery q ON m.id=q.message_id
                     WHERE m.confirmed_ms IS NOT NULL ORDER BY m.confirmed_ms DESC,q.id DESC LIMIT ? OFFSET ?
                 """, (PAGE_SIZE + 1, offset)).fetchall()
             if section == "settings":
                 context["settings"] = db.execute("SELECT alerts,broadcasts FROM regional_settings WHERE id=1").fetchone()
+                context["readiness"] = db.execute("""
+                    SELECT r.name, d.name AS district, count(DISTINCT s.id) AS recipients,
+                           (SELECT count(*) FROM camera_region cr JOIN camera c ON c.id=cr.camera_id
+                            WHERE cr.region_id=r.id AND c.enabled AND json_array_length(c.masks_json)>0) AS cameras
+                    FROM region r JOIN district d ON d.id=r.district_id
+                    LEFT JOIN subscription sub ON sub.region_id=r.id
+                    LEFT JOIN subscriber s ON s.id=sub.subscriber_id AND s.consent_ms IS NOT NULL
+                        AND s.enabled AND NOT s.paused AND NOT s.blocked AND (NOT ? OR s.test_recipient)
+                    WHERE r.active AND d.active AND r.notifications
+                    GROUP BY r.id ORDER BY d.name,r.name
+                """, (app.config.get("REGIONAL_TEST_ONLY", False),)).fetchall()
                 context["bot"] = app.extensions.get("regional_bot")
                 context["test_recipients"] = db.execute("""
                     SELECT count(*) FROM subscriber s WHERE s.test_recipient=1 AND s.consent_ms IS NOT NULL

@@ -24,6 +24,14 @@ Regional delivery now shares the same durable SQLite queue for confirmed High an
 
 The 6 December station-store inspection found eight Critical and one High upload incidents, zero regional deliveries, automatic regional alerts disabled, one eligible subscriber in Cheenkalthadam and zero enabled cameras. The local laboratory policy also disabled external alerts. An ignored Telegram-enabled policy copy is available at `models/threat-policy-telegram.json`. The existing station store is at `outputs/lab-console/station`. A usable bot token was unavailable to this session. No external messages were sent. The user reported YOLOv8s training paused after epoch 12, and a local `last.pt` was present.
 
+## Professor review update, 6 December 2026
+
+The named station upload form now uses manual video, district and region selection and **Analyze Video**. New recordings with no masks generate a diagram on a blank canvas for dashboard and Telegram evidence. Station-only playback retains the video for review. The operator can draw fixed rectangles, review the whole clip and confirm to share a masked frame. Both sender paths continue to fail closed on old unmasked evidence. Live photo alerts require an enabled, region-mapped camera with reviewed masks. Regional settings show saved switches, polling, per-region audience and camera counts. Alert History includes confirmed regional messages with no recipients.
+
+Read-only inspection of the demonstration store found automatic alerts and broadcasts off, one ordinarily eligible Cheenkalthadam subscriber, zero authorized testers, zero enabled or mapped cameras, and eight unscoped uploads. The Telegram policy copy enabled external alerts. Its configured elevated species and thresholds agreed with the 54 stored rules. A verified administrator must authorize the intended private tester and enable automatic alerts. The existing store, model and training work were preserved.
+
+The full working checkout passed 54 tests. A disposable Chrome station accepted both upload modes. The actual ONNX and ByteTrack pipeline produced one Critical incident and one diagram accepted by a mock sender. Actual Telegram receipt and the physical-camera trial remain pending.
+
 ## Verification and next work
 
 On 6 December 2026, 53 serial tests passed in the working checkout, including 13 regional tests and four local dataset-preparation tests. A disposable copy of the existing station store migrated from schema version 2 to 3 with matching table counts and valid foreign keys. The real YOLOv8n ONNX model and ByteTrack processed a five-second local clip into one High incident and one masked photo accepted by the mock sender in private testing mode. Physical camera operation and real Telegram chat receipt are pending.

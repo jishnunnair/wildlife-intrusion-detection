@@ -51,10 +51,8 @@ def upload_scope(district, region, raw_masks):
         raise Problem("UPLOAD_REGION", "Select both the district and its region.", 422)
     try:
         masks = media.privacy_masks(raw_masks)
-        if scoped and masks == "[]":
-            raise ValueError
     except (ValueError, TypeError, OverflowError):
-        raise Problem("UPLOAD_MASKS", "Enter privacy masks for this recording using normalized polygons.", 422) from None
+        raise Problem("UPLOAD_MASKS", "Invalid privacy area. Clear the selection and draw it again.", 422) from None
     return (int(district), int(region), masks) if scoped else (None, None, masks)
 
 
@@ -66,7 +64,7 @@ def selected_region(db, district_id, region_id):
     return scope
 
 
-def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None):
+def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None, masks_reviewed=False):
     if not key or len(key) > 128 or not key.isascii() or not key.isprintable():
         raise Problem("REQUEST_KEY", "Supply a request key of up to 128 printable characters.", 400)
     if not file or not file.filename:
@@ -80,6 +78,8 @@ def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None)
     if is_demo and (district or region):
         raise Problem("UPLOAD_REGION", "Regional uploads require the named-account station.", 422)
     district_id, region_id, upload_masks = upload_scope(district, region, raw_masks)
+    if not is_demo and json.loads(upload_masks) and not masks_reviewed:
+        raise Problem("MASK_REVIEW", "Review the masked recording before sharing its image, or clear the masks.", 422)
     test_only = bool(region_id is not None and app.config.get("REGIONAL_TEST_ONLY"))
     home = app.config["HOME"]
     if not admission.acquire(blocking=False):
@@ -135,6 +135,9 @@ def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None)
         location = "Demo enclosure" if is_demo else "Laboratory upload"
 
         settings = {"sample_hz": 5, "window": 10, "votes": 6}
+
+        if not is_demo and not json.loads(masks):
+            settings["diagram_evidence"] = True
 
         if is_demo:
             settings["fixture"] = app.config["CLIPS"][sha]

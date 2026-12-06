@@ -49,7 +49,7 @@ Commands on an expired account receive generic denial. Rate-limit repeated comma
 The Flask laboratory station can send High and Critical photo alerts for confirmed webcam, RTSP and uploaded-video encounters. This uses the station's existing SQLite outbox and the masked JPEG from the incident page. Captions identify the animal, confidence, threat level, source, configured location and incident ID. Live captions show observed UTC. Upload captions show the clip offset and analysis UTC. All station alerts carry the DEMO label because the current policy is provisional.
 
 1. Obtain a bot token privately. Have the recipient start the bot in a private chat. Verify the positive numeric private chat ID and the matching Telegram sender ID out of band. Use an enabled named operator or admin account for the binding.
-2. Set the process environment variables with masked input in PowerShell. Use a private copy of the lab policy with JSON `"external_alerts": true` for the test. Configure privacy masks on the camera or the upload before sending an incident photo. The policy is loaded at startup.
+2. Set the process environment variables with masked input in PowerShell. Use a private copy of the lab policy with JSON `"external_alerts": true` for the test. Configure and review camera privacy masks before sending live photos. New recordings use a detection diagram by default. Sharing a masked recording frame requires explicit review. The policy is loaded at startup.
 
    ~~~powershell
    $env:TELEGRAM_BOT_TOKEN = Read-Host -MaskInput 'Bot token'
@@ -62,7 +62,7 @@ The Flask laboratory station can send High and Critical photo alerts for confirm
 
 The token stays in the host environment. The local SQLite store holds the administrator-verified chat binding and a fingerprint of the commissioned token. Treat the state directory as private. The dashboard shows the account name, test state, delivery outcomes, attempt counts, retry times and accepted message IDs. Telegram API acceptance records the service response. Human receipt and review are separate.
 
-The station allows one configured private destination per launch. HTTP 429 and connection timeouts before transmission use bounded retries, with at most six attempts. HTTP 429 pauses the destination for the supplied interval. An ambiguous timeout, 5xx response or interrupted send is recorded as uncertain and requires manual reconciliation by incident ID. An invalid token invalidates commissioning. A forbidden delivery also disables the recipient. The worker expires live alerts after five minutes and upload alerts after 24 hours. It sends a labeled text fallback when an evidence photo is unavailable. The regional extension supplies its own bot menu and private self-registration.
+The station allows one configured private destination per launch. HTTP 429 and connection timeouts before transmission use bounded retries, with at most six attempts. HTTP 429 pauses the destination for the supplied interval. An ambiguous timeout, 5xx response or interrupted send is recorded as uncertain and requires manual reconciliation by incident ID. An invalid token invalidates commissioning. A forbidden delivery also disables the recipient. The worker expires live alerts after five minutes and upload alerts after 24 hours. Station delivery records failure when safe evidence is unavailable. The synthetic demo supports a labeled text fallback. The regional extension supplies its own bot menu and private self-registration.
 
 ## Regional lab network
 

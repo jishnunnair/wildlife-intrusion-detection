@@ -30,7 +30,7 @@
         'No Telegram delivery was queued for this incident.' }}</p>
 {% endif %}
 <dl class="stack"><dt>Linked incident ID</dt><dd><code>{{ incident.id }}</code></dd><dt>Analyzed</dt><dd>{{ incident.created_ms|utctime }}</dd><dt>Policy</dt><dd>{{ incident.policy_id }} · {{ incident.source_location }}</dd></dl></section></div>
-{% if incident.upload_id %}<section class="panel player"><h2>Source video</h2><p>{{ incident.source_name }} · Privacy-filtered playback · {{ incident.duration_ms|cliptime }}</p>
+{% if incident.upload_id %}<section class="panel player"><h2>Source video</h2><p>{{ incident.source_name }} · Station playback · {{ incident.duration_ms|cliptime }}</p>
 {% if incident.upload_expiry and incident.upload_expiry <= now_ms %}<p>Source video retention elapsed.</p>
 {% elif playable %}
 <div class="tracking-player">

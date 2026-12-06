@@ -151,7 +151,8 @@ def dispatch_regional(app):
             return False
         row = db.execute(f"""
             SELECT q.id,q.subscriber_id,s.chat_id,m.caption,m.incident_id,
-                   e.state,e.object_key,e.expires_ms,src.upload_id,json_array_length(src.masks_json)>0 AS masked,
+                   e.state,e.object_key,e.expires_ms,src.upload_id,(json_array_length(src.masks_json)>0 OR
+                   (src.upload_id IS NOT NULL AND json_extract(src.settings_json,'$.diagram_evidence')=1)) AS masked,
                    ({ELIGIBLE}) AS eligible
             FROM regional_delivery q JOIN regional_message m ON m.id=q.message_id
             JOIN subscriber s ON s.id=q.subscriber_id

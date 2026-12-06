@@ -139,7 +139,7 @@ class CameraTests(unittest.TestCase):
 
         def analyze(key):
             result = self.post(self.admin, "/uploads", request_key=key,
-                               masks="[[[0,0],[0.2,0],[0.2,1],[0,1]]]",
+                               masks_reviewed="1", masks="[[[0,0],[0.2,0],[0.2,1],[0,1]]]",
                                file=(io.BytesIO(body), "trail.mp4"))
             self.assertEqual(result.status_code, 303, result.data)
             with patch("src.station.model.Tracker", FakeTracker):

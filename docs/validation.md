@@ -90,3 +90,11 @@ The serial CPU-only suite passed 46 tests. The 10 regional cases used disposable
 The Windows working checkout passed all 53 tests, including 13 regional tests. The new coverage drives the multipart upload form, validates district and region pairing and masks, checks idempotent replay, suppresses alerts when the policy blocks external delivery, and verifies the Telegram photo caption, destination and masked pixels. A synthetic live feed exercises the camera worker and private-test allowlist. Test-mode changes and authorization removal are checked before dispatch.
 
 A disposable copy of the enrolled station database migrated from schema version 2 to 3 with unchanged record counts across subscribers, subscriptions, runs, incidents and regional deliveries. SQLite reported no foreign-key violations. The saved YOLOv8n ONNX detector and ByteTrack completed a five-second local upload, confirmed one High incident and produced one private-test delivery accepted by a mocked sender. A physical camera and receipt in an authorized Telegram chat still require verification.
+
+
+## Private regional demonstration checks, 6 December 2026
+
+- Full local discovery passed 54 tests, including the four pre-existing local preparation tests. Coverage includes upload and synthetic camera routing, private authorization, withdrawal, duplicate prevention, privacy review and the default diagram. Telegram transport was mocked.
+- Headless Chrome signed into a disposable station and submitted one clip through the default four-step form and another with a rectangle and explicit review. It verified the review control and opened regional readiness settings.
+- The existing YOLOv8n ONNX export and ByteTrack analyzed a local positive recording in a disposable store. One Critical incident produced one diagram with the recorded-footage label for an authorized regional mock recipient. A second dispatch produced no duplicate.
+- Actual Telegram chat receipt and physical-camera capture through delivery are pending. Follow the private trial in [the regional guide](regional-alerts.md#professor-review).

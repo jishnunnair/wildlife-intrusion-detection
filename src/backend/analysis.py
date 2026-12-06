@@ -40,7 +40,8 @@ def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=
         return
     db.execute("INSERT INTO incident(id,detection_id,decision_key,level,score,confirmed_offset_ms,created_ms) "
                "VALUES(?,?,?,?,?,?,?)", (incident, detection, key, rule["level"], score, pts, created))
-    image = frame.copy()
+    diagram = bool(run["upload_id"] and json.loads(run["settings_json"]).get("diagram_evidence"))
+    image = np.zeros_like(frame) if diagram else frame.copy()
     h, w = image.shape[:2]
     p1, p2 = polygon([box[:2], box[2:]], w, h)
     cv2.rectangle(image, p1, p2, (145, 221, 203), 2)
@@ -49,6 +50,9 @@ def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=
     label = f"{rule['name']}  {score:.0%}  {rule['level'].upper()}  {instant}"
     cv2.putText(image, label, (16, h - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.53, (230, 245, 235), 1, cv2.LINE_AA)
     image = masked_frame(image, json.loads(run["masks_json"]))
+    if diagram:
+        cv2.putText(image, "Detection diagram - footage withheld", (12, 24),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (230, 245, 235), 1, cv2.LINE_AA)
     path = home / "evidence" / f"{evidence}.jpg"
     temp = path.with_suffix(".part")
     try:

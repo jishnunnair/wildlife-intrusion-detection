@@ -194,7 +194,8 @@ def dispatch_next(app):
             SELECT q.id AS delivery_id, q.recipient_id, i.id AS incident_id, i.level,i.score,i.created_ms,
                    i.confirmed_offset_ms,d.raw_label,d.observed_ms,r.source_name,r.source_location,r.mode,
                    r.upload_id,json_extract(r.settings_json,'$.camera_kind') AS camera_kind,
-                   u.duration_ms,e.object_key,e.expires_ms,json_array_length(r.masks_json)>0 AS masked,
+                   u.duration_ms,e.object_key,e.expires_ms,(json_array_length(r.masks_json)>0 OR
+                   (r.upload_id IS NOT NULL AND json_extract(r.settings_json,'$.diagram_evidence')=1)) AS masked,
                    e.state AS evidence_state,p.*,a.role,a.enabled AS active
             FROM delivery q JOIN incident i ON i.id=q.incident_id JOIN detection d ON d.id=i.detection_id
             JOIN run r ON r.id=d.run_id LEFT JOIN upload u ON u.id=r.upload_id

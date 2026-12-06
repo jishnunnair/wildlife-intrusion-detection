@@ -138,7 +138,9 @@ class CameraTests(unittest.TestCase):
         body = (self.home / "fixtures/positive.mp4").read_bytes()
 
         def analyze(key):
-            result = self.post(self.admin, "/uploads", request_key=key, file=(io.BytesIO(body), "trail.mp4"))
+            result = self.post(self.admin, "/uploads", request_key=key,
+                               masks="[[[0,0],[0.2,0],[0.2,1],[0,1]]]",
+                               file=(io.BytesIO(body), "trail.mp4"))
             self.assertEqual(result.status_code, 303, result.data)
             with patch("src.station.model.Tracker", FakeTracker):
                 self.assertTrue(process_next(self.app))

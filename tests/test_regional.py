@@ -1,4 +1,5 @@
 """Regional integration tests using temporary SQLite stores and a mocked Bot API."""
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,13 +9,15 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
-from src.backend.analysis import EncounterWindow, record
+from src.backend import demo
+from src.backend.analysis import EncounterWindow, process_next, record
 from src.backend.app import create_app
 from src.backend.notifications import TelegramSender
 from src.backend.regional import dispatch_regional, enqueue_incident, recover_deliveries
 from src.backend.regional_admin import PAGES
 from src.backend.regional_bot import BotError, RegionalBot
 from src.backend.store import ROOT, create_account, database, initialize, now
+from test_live import FakeCamera, FakeDetector, FakeTracker
 
 
 class RegionalTests(unittest.TestCase):
@@ -32,8 +35,8 @@ class RegionalTests(unittest.TestCase):
         with database(self.home) as db:
             self.admin_id = create_account(db, "admin", "example-password", "admin")
             create_account(db, "viewer", "example-password", "viewer")
-            db.execute("INSERT INTO taxon VALUES('elephant','elephant','wildlife')")
-            db.execute("INSERT INTO model VALUES('model','Model',?,'','','')", ("a" * 64,))
+            db.execute("INSERT INTO taxon VALUES('wildlife62-elephant','elephant','wildlife')")
+            db.execute("INSERT INTO model VALUES('model','Model',?,'','','')", ("b" * 64,))
             db.execute("""
                 INSERT INTO camera(id,site_id,name,location,kind,locator_ref,zone_json,masks_json,enabled)
                 VALUES('cam',1,'Gate camera','Gate','usb','0','[]','[]',1),
@@ -48,7 +51,7 @@ class RegionalTests(unittest.TestCase):
                        '[[0,0],[1,0],[1,1],[0,1]]','[[[0,0],[0.3,0],[0.3,1],[0,1]]]','{}','running',?)
             """, (self.admin_id, now()))
         self.app = create_app(self.home, regional_sender=self.sender)
-        self.app.config["REGIONAL_CAMERA_ALERTS"] = True
+        self.app.config["REGIONAL_INCIDENT_ALERTS"] = True
 
     def telegram(self, chat, action="/start", *, kind="private", sender=None, update_id=None):
         self.update += 1
@@ -81,7 +84,7 @@ class RegionalTests(unittest.TestCase):
 
     def encounter(self, track="track", level="high"):
         frame = np.full((100, 150, 3), 220, dtype=np.uint8)
-        rule = {"name": "elephant", "taxon_id": "elephant", "level": level, "min_score": 0.5}
+        rule = {"name": "elephant", "taxon_id": "wildlife62-elephant", "level": level, "min_score": 0.5}
         with database(self.home) as db:
             run = db.execute("SELECT * FROM run WHERE id='run'").fetchone()
             observation = (track, 0, 0.93, (0.5, 0.1, 0.9, 0.8))
@@ -89,7 +92,8 @@ class RegionalTests(unittest.TestCase):
             for slot in range(8):
                 for first, obs, chosen in detector.advance(slot, slot * 200, [observation]):
                     record(db, self.home, run, frame, slot * 200, first, obs, chosen,
-                           observed=now(), regional_notify=True)
+                           observed=now(), regional_notify=True,
+                           regional_test_only=self.app.config["REGIONAL_TEST_ONLY"])
 
     def deliveries(self):
         with database(self.home) as db:
@@ -290,6 +294,130 @@ class RegionalTests(unittest.TestCase):
         result = self.post(admin, "/admin/broadcasts", action="preview", audience="all", message="Lab update.")
         self.assertIn(b"4 eligible registered users", admin.get(result.location).data)
 
+    def station_uploads(self, *, private=False, external=True):
+        detector = FakeDetector()
+        with database(self.home) as db:
+            db.execute("INSERT INTO model VALUES(?, 'Lab model', ?, '', '', '')", (detector.sha, detector.sha))
+            db.execute("INSERT INTO model_class VALUES(?,0,'elephant','wildlife62-elephant')", (detector.sha,))
+        policy = self.home / "test-policy.json"
+        policy.write_text(
+            '{"critical":[],"medium":[],"high":["elephant"],"excluded_from_alerts":[],'
+            '"min_score":0.6,"external_alerts":' + ("true" if external else "false") + "}", encoding="utf-8"
+        )
+        with patch("src.backend.registry.register_model", return_value=detector):
+            self.app = create_app(self.home, model_manifest="fake", policy_path=policy,
+                                  regional_sender=self.sender, regional_test_only=private)
+        demo.build_clips(self.home)
+        return self.login()
+
+    def submit_clip(self, client, key="upload", **overrides):
+        values = dict(district="1", region="1", masks="[[[0,0],[0.25,0],[0.25,1],[0,1]]]")
+        values.update(overrides)
+        data = (self.home / "fixtures/positive.mp4").read_bytes()
+        return self.post(client, "/uploads", request_key=key, file=(io.BytesIO(data), "trail.mp4"), **values)
+
+    def process_upload(self):
+        with patch("src.station.model.Tracker", FakeTracker):
+            self.assertTrue(process_next(self.app))
+
+    def test_uploaded_photo_requires_scope_and_masks_and_routes_to_enabled_subscribers(self):
+        client = self.station_uploads()
+        self.join(101, 1)
+        self.join(102, 2)
+        self.join(103, 1)
+        self.telegram(103, "pause")
+        self.assertIn(b"Regional Telegram notification", client.get("/").data)
+        self.assertEqual(self.submit_clip(client, district="2").status_code, 422)
+        self.assertEqual(self.submit_clip(client, masks="[]").status_code, 422)
+        accepted = self.submit_clip(client)
+        self.assertEqual(accepted.status_code, 303, accepted.data)
+        self.assertEqual(self.submit_clip(client).location, accepted.location)
+        self.assertEqual(self.submit_clip(client, region="2").status_code, 409)
+        self.process_upload()
+        self.assertIn(b"Completed", client.get(accepted.location).data)
+        self.assertEqual(self.deliveries(), [(101, "pending")])
+        with patch("src.backend.notifications.requests.post") as api:
+            api.return_value.status_code = 200
+            api.return_value.json.return_value = {"ok": True, "result": {"message_id": 333}}
+            self.assertTrue(dispatch_regional(self.app))
+            self.assertFalse(dispatch_regional(self.app))
+        args, kwargs = api.call_args
+        self.assertTrue(args[0].endswith("/sendPhoto"))
+        data = kwargs["data"]
+        self.assertEqual(data["chat_id"], 101)
+        for text in ("DEMO / RECORDED FOOTAGE", "HIGH", "elephant", "92.0%", "Pathanamthitta / Malayalappuzha",
+                     "Clip time", "Analyzed", "+00:00", "Recorded exercise only"):
+            self.assertIn(text, data["caption"])
+        image = cv2.imdecode(np.frombuffer(kwargs["files"]["photo"][1], np.uint8), cv2.IMREAD_COLOR)
+        self.assertLess(image[:, :32].max(), 12)
+        with database(self.home) as db:
+            incident = db.execute("SELECT incident_id FROM regional_message").fetchone()[0]
+            self.assertIn(incident, data["caption"])
+            self.assertEqual(db.execute("SELECT count(*) FROM delivery").fetchone()[0], 0)
+        self.assertIn(b"Telegram API accepted", client.get("/incidents/" + incident).data)
+
+    def test_private_scope_pins_upload_mode_and_rechecks_test_authorization(self):
+        client = self.station_uploads(private=True)
+        self.join(101, 1)
+        self.join(102, 1)
+        self.join(103, 2)
+        with database(self.home) as db:
+            ids = {row["chat_id"]: row["id"] for row in db.execute("SELECT chat_id,id FROM subscriber")}
+        for chat in (101, 103):
+            result = self.post(client, "/admin/users", action="test_recipient", id=ids[chat], test_recipient="1")
+            self.assertEqual(result.status_code, 303)
+            self.assertIn(ids[chat], self.telegram(chat, "settings")["text"])
+        self.assertIn(b"Private testing mode", client.get("/admin/settings").data)
+        self.assertEqual(self.submit_clip(client).status_code, 303)
+        self.process_upload()
+        monitor = self.app.extensions["live_monitor"]
+        finished = Event()
+        monitor.reader = lambda *_: FakeCamera(9, finished)
+        monitor.tracker = FakeTracker
+        with database(self.home) as db:
+            db.execute("UPDATE rule SET level='critical'")
+            db.execute("""
+                UPDATE camera SET zone_json=(SELECT zone_json FROM run WHERE id='run'),
+                                  masks_json=(SELECT masks_json FROM run WHERE id='run')
+                WHERE id='cam2'
+            """)
+        self.assertEqual(self.post(client, "/live/start", camera_id="cam2").status_code, 303)
+        try:
+            self.assertTrue(finished.wait(7), "Synthetic live source did not finish.")
+        finally:
+            thread = monitor.stop()
+            if thread:
+                thread.join(timeout=5)
+                self.assertFalse(thread.is_alive())
+        self.assertEqual(self.deliveries(), [(101, "pending"), (101, "pending")])
+        with patch.object(self.sender, "send", return_value=("accepted", 7, "Accepted", 200, None)) as send:
+            self.app.config["REGIONAL_TEST_ONLY"] = False
+            self.assertFalse(dispatch_regional(self.app))
+            self.app.config["REGIONAL_TEST_ONLY"] = True
+            self.assertTrue(dispatch_regional(self.app))
+            self.assertEqual(send.call_args.args[0], 101)
+            self.assertIn("PRIVATE TEST", send.call_args.args[1])
+            self.assertIn("CRITICAL", send.call_args.args[1])
+            self.assertEqual(self.post(client, "/admin/users", action="test_recipient", id=ids[101]).status_code, 303)
+            self.assertFalse(dispatch_regional(self.app))
+            self.assertEqual(send.call_count, 1)
+        self.assertEqual(self.deliveries(), [(101, "suppressed"), (101, "accepted")])
+        self.assertEqual(self.submit_clip(client, key="mode-switch").status_code, 303)
+        self.app.config["REGIONAL_TEST_ONLY"] = False
+        self.process_upload()
+        self.assertEqual(len(self.deliveries()), 2)
+
+    def test_regional_upload_remains_local_when_external_policy_disabled(self):
+        client = self.station_uploads(external=False)
+        self.join(101, 1)
+        self.assertIn(b"policy blocks external alerts", client.get("/admin/settings").data)
+        self.assertEqual(self.submit_clip(client).status_code, 303)
+        self.process_upload()
+        self.assertFalse(dispatch_regional(self.app))
+        self.assertFalse(self.deliveries())
+        with database(self.home) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM incident").fetchone()[0], 1)
+
     def test_version_one_migrates_without_changing_legacy_recipient(self):
         legacy = self.home / "legacy"
         legacy.mkdir()
@@ -300,7 +428,7 @@ class RegionalTests(unittest.TestCase):
         initialize(legacy)
         initialize(legacy)
         with database(legacy) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
             self.assertEqual(tuple(db.execute("SELECT private_chat_id,enabled FROM recipient").fetchone()), (100, 1))
             self.assertEqual(db.execute("SELECT count(*) FROM region").fetchone()[0], 3)
             self.assertEqual(db.execute("SELECT count(*) FROM pragma_foreign_key_check").fetchone()[0], 0)

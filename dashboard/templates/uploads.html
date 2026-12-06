@@ -14,6 +14,32 @@
     <input type="hidden" name="request_key" value="{{ key }}">
     <div class="filebox"><label for="file">Video file</label><input type="file" name="file" id="file" accept=".mp4,video/mp4" aria-describedby="limits" required>
     <small id="limits">H.264 MP4 · 250 MiB · 10 min · up to 1920 × 1080</small></div>
+    {% if not demo_mode and regions %}
+    <fieldset class="upload-region">
+      <legend>Regional Telegram notification</legend>
+      <p class="muted">Choose the recording's location and enter privacy masks to route confirmed High and Critical alerts. Messages are labeled DEMO / RECORDED FOOTAGE.</p>
+      <label for="upload-district">District</label>
+      <select id="upload-district" name="district">
+        <option value="">No district selected</option>
+        {% for id, name in districts.items() %}<option value="{{ id }}" {% if request.form.get('district') == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+      <label for="upload-region">Region</label>
+      <select id="upload-region" name="region">
+        <option value="">No region selected</option>
+        {% for region in regions %}<option value="{{ region.id }}" data-district="{{ region.district_id }}" {% if request.form.get('region') == region.id|string %}selected{% endif %}>{{ region.district_name }} / {{ region.name }}</option>{% endfor %}
+      </select>
+      <label for="upload-masks">Recording privacy masks</label>
+      <textarea id="upload-masks" name="masks" rows="3" aria-describedby="mask-help">{{ request.form.get('masks', '') }}</textarea>
+      <small id="mask-help">Cover private areas throughout the clip. JSON example for the left quarter: <code>[[[0,0],[0.25,0],[0.25,1],[0,1]]]</code></small>
+    </fieldset>
+    <script src="{{ url_for('static', filename='upload-region.js') }}" defer></script>
+    {% elif not demo_mode and config.get('STATION_TELEGRAM') %}
+    <div class="upload-region">
+      <label for="upload-masks">Recording privacy masks</label>
+      <textarea id="upload-masks" name="masks" rows="3" aria-describedby="mask-help">{{ request.form.get('masks', '') }}</textarea>
+      <small id="mask-help">Required for Telegram photos. JSON example for the left quarter: <code>[[[0,0],[0.25,0],[0.25,1],[0,1]]]</code></small>
+    </div>
+    {% endif %}
     <button class="primary">{{ 'Analyze & notify' if demo_mode else 'Analyze video' }}</button>
   </form>
   {% elif not demo_mode and not config.get('REAL_MODEL') %}<p>Inference is unavailable. A validated model and class map are required.</p>
@@ -29,7 +55,12 @@
     <p class="eyebrow">AI Wildlife Detection</p>
     <h2>YOLOv8 · {{ config.DETECTOR.names|length }} classes</h2>
     <p>Trained wildlife detection with animal tracking, threat classification and automatic incident recording.</p>
-    <p>{{ 'Private Telegram delivery is managed in station settings.' if config.get('STATION_TELEGRAM') else 'Laboratory mode. External alerts are disabled.' }}</p>
+    {% if alerts and config.get('REGIONAL_INCIDENT_ALERTS') %}
+      <p>{{ 'Private testing is active. Regional alerts go only to authorized test recipients.' if config.get('REGIONAL_TEST_ONLY')
+            else 'Regional Telegram alerts are enabled for recordings with a selected region.' }}</p>
+    {% else %}<p>Regional Telegram alerts are disabled. The station can still analyze recordings.</p>{% endif %}
+    {% if config.get('STATION_TELEGRAM') %}<p>Station private-chat delivery is managed in Telegram settings.</p>{% endif %}
+    {% if g.user.role == 'admin' %}<a href="{{ url_for('regional_admin', section='settings') }}">Regional alert settings</a>{% endif %}
     {% else %}<h2>Detector setup</h2><p>For the fixture demonstration, launch the application with <code>--demo</code>.</p>{% endif %}
 </aside></div>
 <section class="history"><h2>Recent jobs</h2>

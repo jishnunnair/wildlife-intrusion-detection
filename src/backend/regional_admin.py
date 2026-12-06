@@ -89,6 +89,8 @@ def change_user(db, target, action):
     require_row(db, "SELECT id FROM subscriber WHERE id=?", (target,))
     if action == "status":
         db.execute("UPDATE subscriber SET enabled=? WHERE id=?", (checked("enabled"), target))
+    elif action == "test_recipient":
+        db.execute("UPDATE subscriber SET test_recipient=? WHERE id=?", (checked("test_recipient"), target))
     elif action == "remove":
         db.execute("DELETE FROM subscription WHERE subscriber_id=? AND region_id=?", (target, form_id("region")))
     else:
@@ -97,7 +99,7 @@ def change_user(db, target, action):
 
 def save_settings(app, db):
     alerts, broadcasts = checked("alerts"), checked("broadcasts")
-    if alerts and not app.config.get("REGIONAL_CAMERA_ALERTS"):
+    if alerts and not app.config.get("REGIONAL_INCIDENT_ALERTS"):
         reject(409, "Start the station with regional Telegram and a lab policy allowing external alerts.")
     if broadcasts and not app.config.get("REGIONAL_BROADCASTS"):
         reject(409, "The host has not enabled lab broadcasts.")
@@ -218,6 +220,15 @@ def install_admin(app):
                 """, (PAGE_SIZE + 1, offset)).fetchall()
             if section == "settings":
                 context["settings"] = db.execute("SELECT alerts,broadcasts FROM regional_settings WHERE id=1").fetchone()
+                context["bot"] = app.extensions.get("regional_bot")
+                context["test_recipients"] = db.execute("""
+                    SELECT count(*) FROM subscriber s WHERE s.test_recipient=1 AND s.consent_ms IS NOT NULL
+                    AND s.enabled=1 AND s.paused=0 AND s.blocked=0 AND EXISTS (
+                        SELECT 1 FROM subscription sub JOIN region r ON r.id=sub.region_id
+                        JOIN district d ON d.id=r.district_id WHERE sub.subscriber_id=s.id
+                        AND r.active=1 AND d.active=1 AND r.notifications=1
+                    )
+                """).fetchone()[0]
             if section == "broadcasts":
                 context["broadcasts_enabled"] = broadcasts_enabled(app, db)
                 if target := request.args.get("preview"):

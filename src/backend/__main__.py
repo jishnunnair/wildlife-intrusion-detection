@@ -133,6 +133,7 @@ def serve(app, port, bot=None):
     if bot:
         bot.prepare()
         app.config["REGIONAL_POLL_READY"] = bot.ready
+        app.extensions["regional_bot"] = bot
         actions.append(dispatch_regional)
     threads = [threading.Thread(target=loop, args=(action,), daemon=True) for action in actions]
     poller = threading.Thread(target=bot.poll, args=(stopped,), daemon=True) if bot else None
@@ -159,6 +160,8 @@ def main():
     parser.add_argument("--demo", action="store_true", help="enable labeled synthetic fixtures")
     parser.add_argument("--telegram", action="store_true", help="configure laboratory Telegram delivery to a verified private chat")
     parser.add_argument("--regional-telegram", action="store_true", help="start private regional Telegram enrollment")
+    parser.add_argument("--regional-test-only", action="store_true",
+                        help="send regional incident alerts only to administrator-authorized test recipients")
     parser.add_argument("--allow-regional-broadcasts", action="store_true",
                         help="permit an administrator to enable approved lab broadcasts")
     parser.add_argument("--port", type=int, default=5000)
@@ -175,6 +178,8 @@ def main():
         parser.error("Telegram requires --demo or a station model and policy.")
     if args.regional_telegram and args.demo:
         parser.error("Regional Telegram requires the named-account station.")
+    if args.regional_test_only and (not args.regional_telegram or args.telegram or args.allow_regional_broadcasts):
+        parser.error("Private regional testing requires --regional-telegram without legacy Telegram or broadcasts.")
     if args.allow_regional_broadcasts and not args.regional_telegram:
         parser.error("Lab broadcasts require --regional-telegram.")
     os.umask(0o077)
@@ -218,7 +223,8 @@ def main():
                 policy_path=args.policy,
                 telegram_chat_id=chat_id,
                 regional_sender=regional_sender,
-                allow_regional_broadcasts=args.allow_regional_broadcasts
+                allow_regional_broadcasts=args.allow_regional_broadcasts,
+                regional_test_only=args.regional_test_only
             )
             if args.telegram:
                 bind_private_chat(home, chat_id)

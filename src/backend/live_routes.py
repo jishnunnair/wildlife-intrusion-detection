@@ -4,7 +4,7 @@ import json
 from flask import Response, abort, g, jsonify, redirect, render_template, request, url_for
 
 from .live import LiveMonitor, camera_reference
-from .media import Problem
+from .media import Problem, privacy_masks
 from .regional import cancel_ineligible
 from .store import audit, database, uid
 from src.station.policy import FULL, polygon
@@ -13,14 +13,9 @@ from src.station.policy import FULL, polygon
 def camera_regions(form):
     try:
         zone = json.loads(form.get("zone") or "null")
-        masks = json.loads(form.get("masks") or "[]")
-        if not isinstance(masks, list) or len(masks) > 16:
-            raise ValueError
         if zone is not None:
             polygon(zone)
-        for mask in masks:
-            polygon(mask)
-        return json.dumps(FULL if zone is None else zone), json.dumps(masks)
+        return json.dumps(FULL if zone is None else zone), privacy_masks(form.get("masks"))
     except (TypeError, ValueError, OverflowError):
         raise Problem("CAMERA_REGION", "Use normalized polygon coordinates or leave the zone blank for full frame.", 422)
 

@@ -11,6 +11,7 @@ from werkzeug.exceptions import HTTPException
 
 from . import auth, demo, media
 from .notifications import LocalSender, StationTelegram, install_settings
+from .regional import ACTIVE_REGIONS
 from .regional_admin import install_admin
 from .store import ROOT, audit, clock_time, database, digest, initialize, now, uid
 from .uploads import accept
@@ -28,7 +29,10 @@ CASE = """SELECT i.*,d.raw_label,d.track_key,d.observed_ms,r.source_name,r.sourc
 
 
 def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, policy_path=None,
-               telegram_chat_id=None, regional_sender=None, allow_regional_broadcasts=False):
+               telegram_chat_id=None, regional_sender=None, allow_regional_broadcasts=False,
+               regional_test_only=False):
+    if regional_test_only and (regional_sender is None or sender is not None or allow_regional_broadcasts):
+        raise ValueError("Private regional testing requires regional Telegram alone.")
     home = Path(home).resolve()
     initialize(home)
 
@@ -90,7 +94,9 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
 
     app.config.update(REGIONAL_SENDER=regional_sender,
                       REGIONAL_BROADCASTS=bool(regional_sender and allow_regional_broadcasts),
-                      REGIONAL_CAMERA_ALERTS=bool(regional_sender and model_manifest and external_alerts))
+                      REGIONAL_INCIDENT_ALERTS=bool(regional_sender and model_manifest and external_alerts),
+                      REGIONAL_TEST_ONLY=regional_test_only,
+                      POLICY_EXTERNAL_ALERTS=external_alerts)
     auth.install(app)
     install_admin(app)
     if app.config.get("REAL_MODEL"):
@@ -117,7 +123,11 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
     def upload_page(error=None):
         with database(home) as db:
             jobs = db.execute(RUN + " ORDER BY r.created_ms DESC LIMIT 25").fetchall()
-        return render_template("uploads.html", jobs=jobs, error=error, key=uid())
+            regions = db.execute(ACTIVE_REGIONS + " AND r.notifications=1 ORDER BY d.name,r.name").fetchall()
+            alerts = db.execute("SELECT alerts FROM regional_settings WHERE id=1").fetchone()[0]
+        districts = {row["district_id"]: row["district_name"] for row in regions}
+        return render_template("uploads.html", jobs=jobs, error=error, key=uid(),
+                               districts=districts, regions=regions, alerts=alerts)
 
     @app.errorhandler(HTTPException)
     @app.errorhandler(media.Problem)
@@ -143,7 +153,9 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
         if g.user["role"] not in ("operator", "admin"):
             abort(403)
         key = request.headers.get("Idempotency-Key") if request.path.startswith("/api/") else request.form.get("request_key")
-        run_id = accept(app, g.user["id"], key, request.files.get("file"))
+        run_id = accept(app, g.user["id"], key, request.files.get("file"),
+                        district=request.form.get("district"), region=request.form.get("region"),
+                        raw_masks=request.form.get("masks"))
         if request.path.startswith("/api/"):
             with database(home) as db:
                 row = db.execute("SELECT upload_id,state FROM run WHERE id=?", (run_id,)).fetchone()
@@ -180,11 +192,19 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
                 "(SELECT max(finished_ms) FROM attempt WHERE delivery_id=q.id) AS last_attempt_ms "
                 "FROM delivery q WHERE q.incident_id=? ORDER BY q.id", (incident_id,)
             ).fetchall()
+            regional = db.execute("""
+                SELECT q.status,q.detail,count(*) AS total
+                FROM regional_delivery q JOIN regional_message m ON m.id=q.message_id
+                WHERE m.incident_id=? GROUP BY q.status,q.detail ORDER BY q.status,q.detail
+            """, (incident_id,)).fetchall()
+            regional_message = db.execute("SELECT test_only FROM regional_message WHERE incident_id=?",
+                                          (incident_id,)).fetchone()
         case = dict(row)
         if case["evidence_state"] == "ready" and not (home / "evidence" / case["photo_key"]).is_file():
             case.update(evidence_state="unavailable", detail="The evidence file is unavailable on this computer.")
         playable = case["source_key"] and (home / "uploads" / case["source_key"]).with_suffix(".view.mp4").is_file()
-        return render_template("incident.html", incident=case, deliveries=deliveries, playable=playable)
+        return render_template("incident.html", incident=case, deliveries=deliveries, playable=playable,
+                               regional=regional, regional_message=regional_message)
 
     @app.get("/fixtures/<case>.mp4")
     def fixture(case):

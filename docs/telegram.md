@@ -49,7 +49,7 @@ Commands on an expired account receive generic denial. Rate-limit repeated comma
 The Flask laboratory station can send High and Critical photo alerts for confirmed webcam, RTSP and uploaded-video encounters. This uses the station's existing SQLite outbox and the masked JPEG from the incident page. Captions identify the animal, confidence, threat level, source, configured location and incident ID. Live captions show observed UTC. Upload captions show the clip offset and analysis UTC. All station alerts carry the DEMO label because the current policy is provisional.
 
 1. Obtain a bot token privately. Have the recipient start the bot in a private chat. Verify the positive numeric private chat ID and the matching Telegram sender ID out of band. Use an enabled named operator or admin account for the binding.
-2. Set the process environment variables with masked input in PowerShell. Use a private copy of the lab policy with JSON `"external_alerts": true` for the test. The policy is loaded at startup.
+2. Set the process environment variables with masked input in PowerShell. Use a private copy of the lab policy with JSON `"external_alerts": true` for the test. Configure privacy masks on the camera or the upload before sending an incident photo. The policy is loaded at startup.
 
    ~~~powershell
    $env:TELEGRAM_BOT_TOKEN = Read-Host -MaskInput 'Bot token'

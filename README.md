@@ -36,7 +36,9 @@ The same ONNX loader accepts YOLOv8n and compatible YOLOv8s detection exports. P
 
 ## Use regional Telegram alerts
 
-The free regional laboratory network lets users register by starting the Telegram bot, accept consent and choose their own regions. Sign in to [Regional admin](http://127.0.0.1:5000/admin) to map cameras, manage registered users, inspect delivery outcomes and preview lab broadcasts. Camera alerts and broadcasts require explicit activation. See the [regional launch and verification guide](docs/regional-alerts.md).
+The regional laboratory network delivers masked Telegram photos for confirmed High and Critical encounters. A live camera uses its assigned region. For recorded footage, select the district and region and enter privacy masks on the upload form. Messages identify recorded footage as DEMO and include the clip offset and analysis time. Registered users receive alerts for their selected regions while their alerts are enabled.
+
+An administrator enables automatic regional alerts in [Regional settings](http://127.0.0.1:5000/admin/settings). For a private trial, launch with `--regional-test-only` and authorize specific registrations in User Management. Use the [regional launch and verification guide](docs/regional-alerts.md) for the existing station store, prerequisites and troubleshooting.
 
 ## Check a wildlife dataset
 

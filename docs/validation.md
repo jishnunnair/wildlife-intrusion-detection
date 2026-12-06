@@ -84,3 +84,9 @@ This covers parts of T03, T08, T09, T10, T11 and T15. The authorized private-cha
 ## Regional lab verification · 6 December 2026
 
 The serial CPU-only suite passed 46 tests. The 10 regional cases used disposable SQLite databases, synthetic frames and mocked Telegram responses. They cover private sender and consent checks, menu navigation, multiple region choices, administrative permissions and CSRF, camera assignment, recipient isolation, duplicate suppression, privacy mask enforcement, removal and withdrawal, preview and confirmation, Telegram throttling, blocked chats, interrupted sends, conflict recovery and migration of legacy recipients. An authorized real-camera and Telegram receipt trial and capacity measurements remain open.
+
+## Regional upload and private-mode verification on 6 December 2026
+
+The Windows working checkout passed all 53 tests, including 13 regional tests. The new coverage drives the multipart upload form, validates district and region pairing and masks, checks idempotent replay, suppresses alerts when the policy blocks external delivery, and verifies the Telegram photo caption, destination and masked pixels. A synthetic live feed exercises the camera worker and private-test allowlist. Test-mode changes and authorization removal are checked before dispatch.
+
+A disposable copy of the enrolled station database migrated from schema version 2 to 3 with unchanged record counts across subscribers, subscriptions, runs, incidents and regional deliveries. SQLite reported no foreign-key violations. The saved YOLOv8n ONNX detector and ByteTrack completed a five-second local upload, confirmed one High incident and produced one private-test delivery accepted by a mocked sender. A physical camera and receipt in an authorized Telegram chat still require verification.

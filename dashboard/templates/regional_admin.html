@@ -101,6 +101,11 @@
             <input type="hidden" name="enabled" value="{{ 0 if row.enabled else 1 }}">
             <button class="quiet">{{ 'Suspend registration' if row.enabled else 'Restore registration' }}</button>
           </form>
+          <form class="regional-inline" method="post" action="{{ url_for('regional_change', section=section) }}">
+            {{ csrf() }}<input type="hidden" name="id" value="{{ row.id }}">
+            {{ flag('test_recipient', 'Authorized private test recipient', row.test_recipient) }}
+            <button class="quiet" name="action" value="test_recipient">Save test authorization</button>
+          </form>
           <ul>
             {% for region in subscriptions[row.id] %}
               <li><form class="regional-inline" method="post" action="{{ url_for('regional_change', section=section) }}">
@@ -173,8 +178,15 @@
     {% elif section == 'settings' %}
       <form class="regional-card regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
         {{ csrf() }}
-        <p>Bot enrollment {{ 'configured' if config.get('REGIONAL_SENDER') else 'disabled at launch' }}.</p>
-        {{ flag('alerts', 'Automatic regional camera alerts', settings.alerts and config.get('REGIONAL_CAMERA_ALERTS'), not config.get('REGIONAL_CAMERA_ALERTS')) }}
+        <ul>
+          <li>Regional Telegram {{ 'configured' if config.get('REGIONAL_SENDER') else 'disabled at launch' }}</li>
+          <li>{{ bot.status if bot else 'Telegram polling inactive' }}</li>
+          <li>Station model {{ 'ready' if config.get('REAL_MODEL') else 'unavailable' }}</li>
+          <li>Laboratory policy {{ 'allows' if config.get('POLICY_EXTERNAL_ALERTS') else 'blocks' }} external alerts</li>
+          <li>{{ 'Private testing mode' if config.get('REGIONAL_TEST_ONLY') else 'Regional subscriber mode' }}</li>
+          {% if config.get('REGIONAL_TEST_ONLY') %}<li>{{ test_recipients }} authorized testers with an active alert subscription</li>{% endif %}
+        </ul>
+        {{ flag('alerts', 'Automatic regional alerts for cameras and uploaded videos', settings.alerts and config.get('REGIONAL_INCIDENT_ALERTS'), not config.get('REGIONAL_INCIDENT_ALERTS')) }}
         {{ flag('broadcasts', 'Enable approved lab broadcasts', settings.broadcasts and config.get('REGIONAL_BROADCASTS'), not config.get('REGIONAL_BROADCASTS')) }}
         <button>Save notification settings</button>
       </form>

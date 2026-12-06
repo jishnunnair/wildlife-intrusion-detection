@@ -14,6 +14,19 @@ MOV_INPUT = ["-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0"]
 DECODE_LIMITS = ["-threads", "2", "-max_pixels", str(MAX_PIXELS)]
 
 
+def privacy_masks(raw):
+    """Validate normalized polygons before pinning them into a run."""
+    from src.station.policy import polygon
+
+    try:
+        masks = json.loads(raw or "[]")
+    except RecursionError:
+        raise ValueError("Privacy polygons must contain coordinate pairs.") from None
+    if not isinstance(masks, list) or len(masks) > 16:
+        raise ValueError("Supply up to 16 privacy polygons.")
+    return json.dumps([polygon(mask).tolist() for mask in masks])
+
+
 class Problem(Exception):
     def __init__(self, code, message, status):
         super().__init__(message)

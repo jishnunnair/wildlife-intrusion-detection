@@ -11,6 +11,7 @@ import subprocess
 from . import demo, media
 from .analysis import polygon
 from .media import Problem
+from .regional import ACTIVE_REGIONS
 from .store import database, digest, now, uid
 
 admission = threading.BoundedSemaphore(1)
@@ -43,7 +44,29 @@ def make_playback(source, target, masks):
         raise Problem("PLAYBACK", "Unable to prepare privacy-filtered playback. Check FFmpeg and disk space.", 503) from error
 
 
-def accept(app, actor, key, file):
+def upload_scope(district, region, raw_masks):
+    scoped = bool(district or region)
+    if scoped and not all(value and value.isascii() and value.isdecimal() and 0 < len(value) <= 8
+                          for value in (district, region)):
+        raise Problem("UPLOAD_REGION", "Select both the district and its region.", 422)
+    try:
+        masks = media.privacy_masks(raw_masks)
+        if scoped and masks == "[]":
+            raise ValueError
+    except (ValueError, TypeError, OverflowError):
+        raise Problem("UPLOAD_MASKS", "Enter privacy masks for this recording using normalized polygons.", 422) from None
+    return (int(district), int(region), masks) if scoped else (None, None, masks)
+
+
+def selected_region(db, district_id, region_id):
+    scope = db.execute(ACTIVE_REGIONS + " AND r.id=? AND d.id=? AND r.notifications=1",
+                       (region_id, district_id)).fetchone()
+    if scope is None:
+        raise Problem("UPLOAD_REGION", "Select an active region with notifications enabled in this district.", 422)
+    return scope
+
+
+def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None):
     if not key or len(key) > 128 or not key.isascii() or not key.isprintable():
         raise Problem("REQUEST_KEY", "Supply a request key of up to 128 printable characters.", 400)
     if not file or not file.filename:
@@ -53,6 +76,11 @@ def accept(app, actor, key, file):
     name = "".join(c for c in supplied if not unicodedata.category(c).startswith("C")).strip()
     if len(name) > 150:
         name = name[:140] + name[-10:]
+    is_demo = app.config["DEMO"]
+    if is_demo and (district or region):
+        raise Problem("UPLOAD_REGION", "Regional uploads require the named-account station.", 422)
+    district_id, region_id, upload_masks = upload_scope(district, region, raw_masks)
+    test_only = bool(region_id is not None and app.config.get("REGIONAL_TEST_ONLY"))
     home = app.config["HOME"]
     if not admission.acquire(blocking=False):
         raise Problem("ADMISSION_BUSY", "Another clip is being validated. Retry in a moment.", 429)
@@ -74,11 +102,20 @@ def accept(app, actor, key, file):
                 out.write(chunk)
         sha = digest(staging)
         with database(home) as db:
-            previous = db.execute("SELECT r.id,u.sha256 FROM upload u JOIN run r ON r.upload_id=u.id "
-                                  "WHERE u.owner_id=? AND u.request_key=?", (actor, key)).fetchone()
+            previous = db.execute("""
+                SELECT r.id,u.sha256,r.upload_region_id,r.masks_json,r.upload_test_only,r.settings_json
+                FROM upload u JOIN run r ON r.upload_id=u.id
+                WHERE u.owner_id=? AND u.request_key=?
+            """, (actor, key)).fetchone()
             if previous:
-                if previous["sha256"] != sha:
-                    raise Problem("KEY_CONFLICT", "This request key belongs to different bytes. Start a new upload.", 409)
+                same_scope = (
+                    previous["upload_region_id"] == region_id
+                    and json.loads(previous["settings_json"]).get("upload_district_id") == district_id
+                    and (is_demo or json.loads(previous["masks_json"]) == json.loads(upload_masks))
+                    and previous["upload_test_only"] == test_only
+                )
+                if previous["sha256"] != sha or not same_scope:
+                    raise Problem("KEY_CONFLICT", "Start a new upload to change the file or alert settings.", 409)
                 return previous["id"]
         duration = media.validate(staging, name)
         if not app.config["DEMO"] and not app.config.get("REAL_MODEL"):
@@ -88,12 +125,13 @@ def accept(app, actor, key, file):
         with database(home) as db:
             count = db.execute("SELECT count(*) FROM run WHERE requested_by=? AND state IN ('queued','running')",
                                (actor,)).fetchone()[0]
+            if region_id is not None:
+                selected_region(db, district_id, region_id)
             if count >= 3:
                 raise Problem("JOB_LIMIT", "Wait for one of your three active jobs to finish.", 429)
-        is_demo = app.config["DEMO"]
         policy_id = "demo-v1" if is_demo else app.config["LAB_POLICY"]
         zone = demo.ZONE
-        masks = demo.MASKS if is_demo else "[]"
+        masks = demo.MASKS if is_demo else upload_masks
         location = "Demo enclosure" if is_demo else "Laboratory upload"
 
         settings = {"sample_hz": 5, "window": 10, "votes": 6}
@@ -101,8 +139,14 @@ def accept(app, actor, key, file):
         if is_demo:
             settings["fixture"] = app.config["CLIPS"][sha]
 
+        if region_id is not None:
+            settings["upload_district_id"] = district_id
         make_playback(staging, playback, json.loads(masks))
         with database(home) as db:
+            db.execute("BEGIN IMMEDIATE")
+            if region_id is not None:
+                scope = selected_region(db, district_id, region_id)
+                location = f"{scope['district_name']} / {scope['name']}"
             created = now()
             staging.replace(original)
             playback.replace(view)
@@ -110,10 +154,10 @@ def accept(app, actor, key, file):
                        (upload, actor, key, name, original.name, sha, size, duration, created))
             db.execute(
                 "INSERT INTO run(id,site_id,upload_id,requested_by,model_id,policy_id,mode,source_name,"
-                "source_location,zone_json,masks_json,settings_json,state,created_ms) "
-                "VALUES(?,1,?,?,?,?,'lab',?,?,?, ?,?,'queued',?)",
+                "source_location,zone_json,masks_json,settings_json,state,created_ms,upload_region_id,upload_test_only) "
+                "VALUES(?,1,?,?,?,?,'lab',?,?,?,?,?,'queued',?,?,?)",
                 (run, upload, actor, app.config["MODEL"], policy_id, name,
-                 location, zone, masks, json.dumps(settings), created)
+                 location, zone, masks, json.dumps(settings), created, region_id, test_only)
             )
         committed = True
         return run

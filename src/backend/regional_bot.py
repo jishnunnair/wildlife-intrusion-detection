@@ -24,6 +24,7 @@ class RegionalBot:
         self.token = token
         self.fingerprint = hashlib.sha256(token.encode()).hexdigest()
         self.ready = Event()
+        self.status = "Connecting to Telegram"
 
     def call(self, method, **data):
         try:
@@ -47,7 +48,7 @@ class RegionalBot:
                 WHERE id=1 AND bot_fingerprint IS NOT ?
             """, (self.fingerprint, self.fingerprint)).rowcount
             if changed:
-                db.execute("UPDATE subscriber SET blocked=1")
+                db.execute("UPDATE subscriber SET blocked=1,test_recipient=0")
                 cancel_ineligible(db)
 
     def poll(self, stopped):
@@ -79,11 +80,21 @@ class RegionalBot:
                     self.handle(update)
                 if len(updates) < 25:
                     self.ready.set()
+                    self.status = "Ready"
                 else:
                     self.ready.clear()
+                    self.status = "Processing pending Telegram updates"
                 delay = 1
             except BotError as error:
                 self.ready.clear()
+                if error.code == 401:
+                    self.status = "Invalid bot token (401)"
+                elif error.code == 409:
+                    self.status = "Polling conflict (409). Check for another poller or a configured webhook."
+                elif error.code:
+                    self.status = f"Telegram API error ({error.code}). Retrying."
+                else:
+                    self.status = "Telegram API unreachable or invalid response. Retrying."
                 if error.code in (401, 409):
                     logging.error("Regional Telegram polling stopped. Bot API code %s.", error.code)
                     return
@@ -91,6 +102,7 @@ class RegionalBot:
                 delay = min(60, delay * 2)
             except sqlite3.Error:
                 self.ready.clear()
+                self.status = "Private store unavailable. Retrying."
                 logging.error("Regional Telegram polling could not access its store.")
                 stopped.wait(delay)
                 delay = min(60, delay * 2)
@@ -188,11 +200,12 @@ def menu(db, subscriber, action):
         if subscriber["consent_ms"] is None:
             return "Consent is required to receive DEMO alerts and broadcasts.", [("Review consent", "districts:0"), MENU]
         pause = ("Enable Alerts", "resume") if subscriber["paused"] else ("Disable Alerts", "pause")
-        return "Notification settings", [pause, ("Withdraw consent and remove all regions", "withdraw"), MENU]
+        return (f"Notification settings\nRegistration reference: {subscriber_id}",
+                [pause, ("Withdraw consent and remove all regions", "withdraw"), MENU])
     if name == "withdraw" and not args:
         return "Withdraw consent and remove all regions?", [("Confirm withdrawal", "revoke"), ("← Back", "settings")]
     if name == "revoke" and not args:
-        db.execute("UPDATE subscriber SET consent_ms=NULL,paused=0 WHERE id=?", (subscriber_id,))
+        db.execute("UPDATE subscriber SET consent_ms=NULL,paused=0,test_recipient=0 WHERE id=?", (subscriber_id,))
         db.execute("DELETE FROM subscription WHERE subscriber_id=?", (subscriber_id,))
         cancel_ineligible(db, subscriber_id)
         return "Consent withdrawn. Your selected regions were removed.", [MENU]

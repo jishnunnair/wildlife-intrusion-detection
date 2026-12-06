@@ -26,7 +26,7 @@ def masked_frame(frame, masks):
 
 
 def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=None, notify=False,
-           recipient_id=None, regional_notify=False):
+           recipient_id=None, regional_notify=False, regional_test_only=False):
     track, _, score, box = observation
     key = f"{run['id']}/{track}/{rule['taxon_id']}"
     if db.execute("SELECT 1 FROM detection WHERE run_id=? AND track_key=?", (run["id"], track)).fetchone():
@@ -78,7 +78,8 @@ def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=
             if allowed:
                 legacy_chat = recipient["private_chat_id"]
     if regional_notify:
-        enqueue_incident(db, run, incident, created, observed, rule, score, exclude_chat=legacy_chat)
+        enqueue_incident(db, run, incident, created, observed, rule, score, exclude_chat=legacy_chat,
+                         test_only=regional_test_only, clip_offset=pts)
 
 
 def model_rules(db, run):
@@ -154,6 +155,8 @@ def process_next(app):
         with database(home) as db:
             rules = model_rules(db, run)
         encounters = EncounterWindow(run, rules)
+        scoped = run["upload_region_id"] is not None
+        masked = bool(json.loads(run["masks_json"]))
         frames = []
         levels = {r["name"]: r["level"] for r in rules.values()}
 
@@ -165,16 +168,18 @@ def process_next(app):
                 with app.config["DETECTOR_LOCK"]:
                     predicted = detector.predict(frame)
                 animals = tracker.update(predicted, width, height)
-                if not json.loads(run["masks_json"]):
+                if not masked:
                     frames.append(timeline.capture(pts, animals, levels))
 
                 observations = tracked_observations(animals, indices)
 
             with database(home) as db:
                 for first, obs, rule in encounters.advance(slot, pts, observations):
-                    recipient_id = station_recipient(app, db)
+                    recipient_id = None if scoped else station_recipient(app, db)
                     record(db, home, run, frame, pts, first, obs, rule,
-                           notify=is_demo or recipient_id is not None, recipient_id=recipient_id)
+                           notify=is_demo or recipient_id is not None, recipient_id=recipient_id,
+                           regional_notify=scoped and app.config.get("REGIONAL_INCIDENT_ALERTS", False),
+                           regional_test_only=app.config.get("REGIONAL_TEST_ONLY", False))
                 db.execute("UPDATE run SET last_offset_ms=? WHERE id=?", (pts, run["id"]))
         if not is_demo and frames:
             timeline.save_timeline(path, frames)

@@ -161,7 +161,9 @@ def alert_caption(row):
     else:
         kind = {"usb": "Live webcam", "rtsp": "Live RTSP camera"}.get(row["camera_kind"], "Live camera")
         timing = f"Observed {utc(row['observed_ms'] or row['created_ms'])}"
-    prefix = "DEMO · " if row["mode"] == "lab" else ""
+    prefix = "DEMO / RECORDED FOOTAGE · " if row["upload_id"] is not None else (
+        "DEMO · " if row["mode"] == "lab" else ""
+    )
     level = row["level"].upper()
     if level == "CRITICAL":
         level += " · Verify now"
@@ -192,7 +194,7 @@ def dispatch_next(app):
             SELECT q.id AS delivery_id, q.recipient_id, i.id AS incident_id, i.level,i.score,i.created_ms,
                    i.confirmed_offset_ms,d.raw_label,d.observed_ms,r.source_name,r.source_location,r.mode,
                    r.upload_id,json_extract(r.settings_json,'$.camera_kind') AS camera_kind,
-                   u.duration_ms,e.object_key,e.expires_ms,
+                   u.duration_ms,e.object_key,e.expires_ms,json_array_length(r.masks_json)>0 AS masked,
                    e.state AS evidence_state,p.*,a.role,a.enabled AS active
             FROM delivery q JOIN incident i ON i.id=q.incident_id JOIN detection d ON d.id=i.detection_id
             JOIN run r ON r.id=d.run_id LEFT JOIN upload u ON u.id=r.upload_id
@@ -218,11 +220,17 @@ def dispatch_next(app):
         db.execute("UPDATE delivery SET status='leased',lease_until_ms=? WHERE id=?", (at + 60_000, did))
     caption = alert_caption(row)
     photo = None
-    if row["evidence_state"] == "ready" and row["expires_ms"] > at:
+    if (app.config["DEMO"] or row["masked"]) and row["evidence_state"] == "ready" and row["expires_ms"] > at:
         try:
             photo = (home / "evidence" / row["object_key"]).read_bytes()
         except OSError:
             pass
+    if photo is None and not app.config["DEMO"]:
+        detail = "Masked evidence unavailable" if row["masked"] else "Source privacy masks are required"
+        with database(home) as db:
+            db.execute("UPDATE attempt SET finished_ms=?,result='failed' WHERE id=?", (now(), attempt))
+            db.execute("UPDATE delivery SET status='failed',detail=?,lease_until_ms=NULL WHERE id=?", (detail, did))
+        return True
     if photo is None:
         caption += "\nEvidence image unavailable."
     sender = app.config["SENDER"]

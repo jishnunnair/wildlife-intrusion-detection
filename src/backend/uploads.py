@@ -81,27 +81,40 @@ def accept(app, actor, key, file):
                     raise Problem("KEY_CONFLICT", "This request key belongs to different bytes. Start a new upload.", 409)
                 return previous["id"]
         duration = media.validate(staging, name)
-        if not app.config["DEMO"]:
+        if not app.config["DEMO"] and not app.config.get("REAL_MODEL"):
             raise Problem("MODEL_UNAVAILABLE", "Inference is unavailable until validated weights and a class map are installed.", 503)
-        if sha not in app.config["CLIPS"]:
+        if app.config["DEMO"] and sha not in app.config["CLIPS"]:
             raise Problem("FIXTURE_ONLY", "Demo mode accepts the two sample clips below. Download one and try again.", 422)
         with database(home) as db:
             count = db.execute("SELECT count(*) FROM run WHERE requested_by=? AND state IN ('queued','running')",
                                (actor,)).fetchone()[0]
             if count >= 3:
                 raise Problem("JOB_LIMIT", "Wait for one of your three active jobs to finish.", 429)
-        make_playback(staging, playback, json.loads(demo.MASKS))
+        is_demo = app.config["DEMO"]
+        policy_id = "demo-v1" if is_demo else app.config["LAB_POLICY"]
+        zone = demo.ZONE
+        masks = demo.MASKS if is_demo else "[]"
+        location = "Demo enclosure" if is_demo else "Laboratory upload"
+
+        settings = {"sample_hz": 5, "window": 10, "votes": 6}
+
+        if is_demo:
+            settings["fixture"] = app.config["CLIPS"][sha]
+
+        make_playback(staging, playback, json.loads(masks))
         with database(home) as db:
             created = now()
             staging.replace(original)
             playback.replace(view)
             db.execute("INSERT INTO upload VALUES(?,?,?,?,?,?,?,?,?,NULL)",
                        (upload, actor, key, name, original.name, sha, size, duration, created))
-            db.execute("INSERT INTO run(id,site_id,upload_id,requested_by,model_id,policy_id,mode,source_name,"
-                       "source_location,zone_json,masks_json,settings_json,state,created_ms) "
-                       "VALUES(?,1,?,?,?,'demo-v1','lab',?,'Demo enclosure',?,?,?,'queued',?)",
-                       (run, upload, actor, app.config["MODEL"], name, demo.ZONE, demo.MASKS,
-                        json.dumps({"sample_hz": 5, "window": 10, "votes": 6, "fixture": app.config["CLIPS"][sha]}), created))
+            db.execute(
+                "INSERT INTO run(id,site_id,upload_id,requested_by,model_id,policy_id,mode,source_name,"
+                "source_location,zone_json,masks_json,settings_json,state,created_ms) "
+                "VALUES(?,1,?,?,?,?,'lab',?,?,?, ?,?,'queued',?)",
+                (run, upload, actor, app.config["MODEL"], policy_id, name,
+                 location, zone, masks, json.dumps(settings), created)
+            )
         committed = True
         return run
     finally:

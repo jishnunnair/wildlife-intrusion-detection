@@ -1,0 +1,3 @@
+-r requirements-app.txt
+# Provides ByteTrack in the desktop runtime. CUDA training uses requirements.txt separately.
+supervision==0.26.1

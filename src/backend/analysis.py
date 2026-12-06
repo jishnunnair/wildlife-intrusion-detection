@@ -2,11 +2,12 @@
 import hashlib
 import json
 import logging
+from datetime import datetime, timezone
 
 import cv2
 import numpy as np
 
-from . import demo, media
+from . import demo, media, timeline
 from .notifications import entitled
 from .store import DAY, clock_time, database, digest, now, uid
 
@@ -23,23 +24,27 @@ def masked_frame(frame, masks):
     return image
 
 
-def record(db, home, run, frame, pts, first_pts, observation, rule):
+def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=None):
     track, _, score, box = observation
     key = f"{run['id']}/{track}/{rule['taxon_id']}"
-    if db.execute("SELECT 1 FROM incident WHERE decision_key=?", (key,)).fetchone():
+    if db.execute("SELECT 1 FROM detection WHERE run_id=? AND track_key=?", (run["id"], track)).fetchone():
         return
     incident, detection, evidence = uid(), uid(), uid()
     created = now()
     db.execute("INSERT INTO detection VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                (detection, run["id"], track, rule["taxon_id"], rule["name"], score, *box,
-                first_pts, pts, None, created, rule["level"], "6 of 10 qualifying source-time slots"))
+                first_pts, pts, observed, created, rule["level"], "6 of 10 qualifying source-time slots"))
+    if rule["level"] == "low":
+        return
     db.execute("INSERT INTO incident(id,detection_id,decision_key,level,score,confirmed_offset_ms,created_ms) "
                "VALUES(?,?,?,?,?,?,?)", (incident, detection, key, rule["level"], score, pts, created))
     image = frame.copy()
     h, w = image.shape[:2]
     p1, p2 = polygon([box[:2], box[2:]], w, h)
     cv2.rectangle(image, p1, p2, (145, 221, 203), 2)
-    label = f"{rule['name']}  {score:.0%}  {rule['level'].upper()}  {clock_time(pts)}"
+    instant = (clock_time(pts) if observed is None else
+               datetime.fromtimestamp(observed / 1000, timezone.utc).strftime("%H:%M:%S UTC"))
+    label = f"{rule['name']}  {score:.0%}  {rule['level'].upper()}  {instant}"
     cv2.putText(image, label, (16, h - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.53, (230, 245, 235), 1, cv2.LINE_AA)
     image = masked_frame(image, json.loads(run["masks_json"]))
     path = home / "evidence" / f"{evidence}.jpg"
@@ -58,7 +63,7 @@ def record(db, home, run, frame, pts, first_pts, observation, rule):
     days = db.execute("SELECT evidence_days FROM site WHERE id=1").fetchone()[0]
     db.execute("INSERT INTO evidence VALUES(?,?,'photo',?,?,?,?,?)",
                (evidence, incident, object_key, sha, state, detail, created + days * DAY))
-    if rule["level"] in ("high", "critical"):
+    if observed is None and rule["level"] in ("high", "critical"):
         for recipient in db.execute("SELECT p.*,a.role,a.enabled AS active FROM recipient p "
                                     "JOIN account a ON a.id=p.account_id"):
             allowed = entitled(recipient, rule["level"], created)
@@ -66,6 +71,47 @@ def record(db, home, run, frame, pts, first_pts, observation, rule):
                        "VALUES(?,?,?,?,?,?)", (uid(), incident, recipient["id"],
                        "pending" if allowed else "suppressed", created,
                        None if allowed else "Recipient ineligible at confirmation."))
+
+
+def model_rules(db, run):
+    return {r["class_index"]: r for r in db.execute(
+        "SELECT c.class_index,t.name,p.* FROM model_class c JOIN taxon t ON t.id=c.taxon_id "
+        "JOIN rule p ON p.taxon_id=t.id WHERE c.model_id=? AND p.policy_id=? AND t.category='wildlife'",
+        (run["model_id"], run["policy_id"]))}
+
+
+def tracked_observations(animals, indices, prefix=""):
+    return [(f"{prefix}{a.track}", indices[a.species], float(a.score), tuple(float(v) for v in a.box))
+            for a in animals if a.track is not None]
+
+
+class EncounterWindow:
+    def __init__(self, run, rules, *, include_low=False):
+        self.zone = np.array(json.loads(run["zone_json"]), dtype=np.float32)
+        self.rules = rules
+        self.include_low = include_low
+        self.votes = {}
+        self.confirmed = set()
+
+    def advance(self, slot, pts, observations):
+        # Prune inactive tracks too, including after skipped slots.
+        for key, window in list(self.votes.items()):
+            while window and next(iter(window)) <= slot - 10:
+                del window[next(iter(window))]
+            if not window:
+                del self.votes[key]
+        for obs in observations:
+            track, index, score, (x1, _, x2, y2) = obs
+            rule = self.rules.get(index)
+            if not rule or score < rule["min_score"] or track in self.confirmed:
+                continue
+            if cv2.pointPolygonTest(self.zone, ((x1 + x2) / 2, y2), False) < 0:
+                continue
+            window = self.votes.setdefault((track, index), {})
+            window[slot] = pts
+            if len(window) >= 6 and (self.include_low or rule["level"] != "low"):
+                self.confirmed.add(track)
+                yield min(window.values()), obs, rule
 
 
 def process_next(app):
@@ -80,35 +126,49 @@ def process_next(app):
     state, reason = "completed", None
     try:
         path = home / "uploads" / run["object_key"]
-        if (not app.config["DEMO"] or run["model_id"] != app.config["MODEL"] or
-                digest(path) != run["sha256"] or run["sha256"] not in app.config["CLIPS"]):
-            raise ValueError("Pinned fixture or model unavailable. Submit a new job after checking setup.")
-        case = app.config["CLIPS"][run["sha256"]]
-        zone = np.array(json.loads(run["zone_json"]), dtype=np.float32)
-        votes, confirmed = {}, set()
+        if run["model_id"] != app.config["MODEL"] or digest(path) != run["sha256"]:
+            raise ValueError("Model or video integrity check failed.")
+
+        is_demo = app.config["DEMO"]
+
+        if is_demo:
+            if run["sha256"] not in app.config["CLIPS"]:
+                raise ValueError("Unknown demonstration clip.")
+            case = app.config["CLIPS"][run["sha256"]]
+        elif app.config.get("REAL_MODEL"):
+            from src.station.model import Tracker
+            detector = app.config["DETECTOR"]
+            tracker = Tracker()
+            indices = {name: i for i, name in enumerate(detector.names)}
+        else:
+            raise ValueError("Inference model unavailable.")
+
         with database(home) as db:
-            rules = {r["class_index"]: r for r in db.execute(
-                "SELECT c.class_index,t.name,p.* FROM model_class c JOIN taxon t ON t.id=c.taxon_id "
-                "JOIN rule p ON p.taxon_id=t.id WHERE c.model_id=? AND p.policy_id=? AND t.category='wildlife'",
-                (run["model_id"], run["policy_id"]))}
+            rules = model_rules(db, run)
+        encounters = EncounterWindow(run, rules)
+        frames = []
+        levels = {r["name"]: r["level"] for r in rules.values()}
+
         for slot, pts, frame in media.samples(path):
+            if is_demo:
+                observations = demo.observations(case, slot)
+            else:
+                height, width = frame.shape[:2]
+                with app.config["DETECTOR_LOCK"]:
+                    predicted = detector.predict(frame)
+                animals = tracker.update(predicted, width, height)
+                if not json.loads(run["masks_json"]):
+                    frames.append(timeline.capture(pts, animals, levels))
+
+                observations = tracked_observations(animals, indices)
+
             with database(home) as db:
-                for obs in demo.observations(case, slot):
-                    track, index, score, (x1, _, x2, y2) = obs
-                    rule = rules.get(index)
-                    if not rule or score < rule["min_score"] or track in confirmed:
-                        continue
-                    if cv2.pointPolygonTest(zone, ((x1 + x2) / 2, y2), False) < 0:
-                        continue
-                    window = votes.setdefault((track, index), {})
-                    window[slot] = pts
-                    for old in list(window):
-                        if old <= slot - 10:
-                            del window[old]
-                    if len(window) >= 6 and rule["level"] != "low":
-                        record(db, home, run, frame, pts, min(window.values()), obs, rule)
-                        confirmed.add(track)
+                for first, obs, rule in encounters.advance(slot, pts, observations):
+                    record(db, home, run, frame, pts, first, obs, rule)
                 db.execute("UPDATE run SET last_offset_ms=? WHERE id=?", (pts, run["id"]))
+        if not is_demo and frames:
+            timeline.save_timeline(path, frames)
+
     except (OSError, ValueError, cv2.error) as error:
         state = "failed"
         reason = str(error) if type(error) is ValueError else "The private video could not be read."

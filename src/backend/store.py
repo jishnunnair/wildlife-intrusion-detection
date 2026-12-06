@@ -97,6 +97,7 @@ def purge_media(home):
                 try:
                     if table == "upload":
                         (home / folder / row["object_key"]).with_suffix(".view.mp4").unlink(missing_ok=True)
+                        (home / folder / row["object_key"]).with_suffix(".tracks.json").unlink(missing_ok=True)
                     (home / folder / row["object_key"]).unlink(missing_ok=True)
                 except PermissionError:  # An open Windows video handle can delay unlink.
                     continue

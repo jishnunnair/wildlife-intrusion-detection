@@ -1,6 +1,6 @@
 # Multi-Model Smart Animal Detection System for Surveillance
 
-The password-free local demo lets an operator upload a video, follow its processing status and open an incident with an evidence image, playable source, clip time and simulated Telegram delivery. A separate offline checker audits datasets for the real detector. The 3 December 2026 intake found no wildlife media, annotations, class maps, model weights or independent test clips. Species eligibility and model selection are pending.
+The local station can analyze uploaded videos and monitor a webcam or RTSP camera with a local YOLOv8 ONNX export, ByteTrack and a laboratory threat policy. The password-free synthetic demo remains available for exercising the upload, evidence and simulated Telegram flow without a model. The offline intake checker audits private datasets.
 
 ## Run on Windows
 
@@ -18,6 +18,21 @@ python -m venv .venv
 ```
 
 Open [the upload page](http://127.0.0.1:5000). The local demo starts without a username or password. Keep the terminal open while using it. Ctrl+C stops it.
+
+## Monitor a live camera
+
+Use the existing station Python environment with OpenCV and Supervision. On the prototype host, launch the named-account laboratory station with its existing model manifest and policy.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.backend --model outputs/runs/wildlife62-export/model.json --policy models/threat-policy-lab.json
+```
+
+1. Open [Live monitoring](http://127.0.0.1:5000/live) and sign in. An administrator can add a webcam using its local device index, usually `0`. For an IP camera, choose **RTSP / IP camera** and enter a reference such as `WILDLIFE_RTSP_GATE`. Set that environment variable privately on the host before launching the station. Its value is the camera's `rtsp://` or `rtsps://` URL. The database stores the reference name.
+2. For full-frame monitoring, leave **Zone** blank. Otherwise enter a normalized polygon such as `[[0.1,0.1],[0.9,0.1],[0.9,0.9],[0.1,0.9]]`. Enter privacy masks as a JSON list of polygons. Use **Test connection** while monitoring is idle to verify a frame can be read.
+3. As an operator or administrator, select an enabled source and click **Start camera**. The preview shows species, detector confidence, ByteTrack IDs, threat levels and UTC. The station keeps the latest frame in memory and retries failed connections with backoff capped at 30 seconds. It creates a fresh tracker and vote window after each disconnect. Click **Stop camera** before changing a camera configuration.
+4. Refresh **Recent camera detections** for tracks confirmed in six of ten sampling slots. Low detections stay in history. Medium, High and Critical detections link to an incident and a privacy-filtered image. Live laboratory monitoring keeps external delivery disabled.
+
+The same ONNX loader accepts YOLOv8n and compatible YOLOv8s detection exports. Point `--model` to the new manifest once the export is ready, keeping the declared class order and input dimensions consistent with the model and using a compatible lab policy. The live path uses OpenCV CPU inference. Real model and policy assets stay local.
 
 ## Check a wildlife dataset
 
@@ -40,7 +55,7 @@ Read the console summary and the private `outputs/intake/report.json` for per-fi
 3. Repeat with **Negative MP4**. The job completes with zero incidents and zero notification intents.
 4. Try uploading a text file renamed to `.mp4`. The form explains which format to choose. An invalid submission creates no job.
 
-Both downloads are synthetic calibration scenes. The demo identifies their bytes by SHA-256 and applies a scripted track to the positive sample. Renaming a clip preserves its result. A different clip requires real inference. Launching without `--demo` opens a separate station with inference disabled. The repository has no wildlife recordings, dataset labels, validated weights, release class map or operational detector adapter.
+Both downloads are synthetic calibration scenes. The demo identifies their bytes by SHA-256 and applies a scripted track to the positive sample. Renaming a clip preserves its result. To analyze your own recording, launch the named-account station with the model and policy as shown above.
 
 ## Private storage and delivery
 

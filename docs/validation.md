@@ -68,3 +68,9 @@ In a separate run, all 32 Python tests passed together. The 18 synthetic intake 
 ## Exit evidence
 
 For the academic demonstration retain a redacted screenshot of the webcam preview, a completed upload result with clip offset, its corresponding private-chat message and incident ID, a negative clip report and an operator review record. For field enablement add signed local policy, release model card, incident-level evaluation, outage/recovery results and permission/retention decisions. Report regressions and untested conditions explicitly.
+
+## Live camera laboratory milestone · 6 December 2026
+
+The 39 tests in the local prototype passed, including three live camera tests. The camera tests use synthetic frames and a disposable station. They check startup and shutdown, one active camera, viewer and media access, reconnection without carrying earlier votes forward, masking, SQLite foreign keys, historical source names and the absence of live delivery intents. A separate test stops a capture child blocked in a simulated native read. The local 62-class YOLOv8n ONNX export loaded and processed a blank frame through the real CPU detector and Supervision 0.25.1 ByteTrack in the existing environment. The station also loaded the existing lab rules into a disposable database.
+
+This covers parts of T01, T02, T08, T14 and T15. A probe of physical webcam index 0 returned no frame. A physical webcam session, RTSP streaming, YOLOv8s output and sustained throughput remain acceptance checks.

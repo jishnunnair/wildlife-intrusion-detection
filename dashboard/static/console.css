@@ -51,3 +51,67 @@ progress {width:100%;height:10px;accent-color:#64d9bc}
 .signin input:not([type=hidden]) {background:#10191d;color:#edf3f5;display:block;width:100%;border:1px solid #50616a;border-radius:6px;min-height:44px;padding:.55rem;margin:.35rem 0 1rem}
 .error {border:1px solid #80494d;padding:.75rem;border-radius:6px}.skip {position:absolute;left:-9999px}.skip:focus {left:0;top:0;background:#10161b;padding:1rem;z-index:2}
 @media (max-width:720px) {.columns {grid-template-columns:1fr}.bar {align-items:flex-start;flex-direction:column;gap:0;padding:.65rem 0}.account {width:100%;justify-content:space-between}.bar .brand {min-height:44px}.pagehead {align-items:flex-start;flex-wrap:wrap}.row {flex-wrap:wrap;gap:.5rem}.row>span:first-child {flex-basis:100%}main {padding-top:1.3rem}}
+
+
+.tracking-player {
+    position: relative;
+    width: 100%;
+    line-height: 0;
+    overflow: hidden;
+    border-radius: 8px;
+    background: #10161b;
+}
+
+.tracking-player video {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: auto;
+    object-fit: contain;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+#tracking-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.fullscreen-button {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 5;
+    padding: 10px 16px;
+    border: 1px solid #52636d;
+    border-radius: 6px;
+    background: #10161b;
+    color: #ffffff;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.fullscreen-button:hover {
+    background: #293b3f;
+}
+
+.tracking-player:fullscreen {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100vw;
+    height: 100vh;
+    background: #000;
+    border-radius: 0;
+}
+
+.tracking-player:fullscreen video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}

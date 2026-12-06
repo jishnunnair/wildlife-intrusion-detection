@@ -2,24 +2,29 @@
 {% block title %}Incident {{ incident.id }}{% endblock %}
 {% block head %}{% if deliveries|selectattr('status','in',['pending','leased'])|list %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
 {% block content %}
-<nav><a href="{{ url_for('index') }}">Uploaded videos</a> / <a href="{{ url_for('job',run_id=incident.run_id) }}">Processing status</a> / Incident</nav>
-<div class="pagehead"><div><p class="eyebrow">Uploaded video · Scripted detector</p><h1>{{ incident.raw_label }}</h1><p class="muted">Incident <code>{{ incident.id }}</code></p></div><span class="severity">{{ incident.level|upper }}</span></div>
+<nav>{% if incident.upload_id %}<a href="{{ url_for('index') }}">Uploaded videos</a> / <a href="{{ url_for('job',run_id=incident.run_id) }}">Processing status</a>{% elif config.get('REAL_MODEL') %}<a href="{{ url_for('live_page') }}">Live monitoring</a>{% endif %} / Incident</nav>
+<div class="pagehead"><div><p class="eyebrow">{{ 'Uploaded video' if incident.upload_id else 'Live camera' }} · {{ 'Scripted detector' if demo_mode else 'AI Wildlife Detector' }}</p><h1>{{ incident.raw_label }}</h1><p class="muted">Incident <code>{{ incident.id }}</code></p></div><span class="severity">{{ incident.level|upper }}</span></div>
 <div class="columns"><section class="panel">
 <h2>Evidence image</h2>
 {% if incident.evidence_state=='ready' and incident.evidence_expiry>now_ms %}
-<img class="media" src="{{ url_for('evidence',resource=incident.evidence_id) }}" alt="Privacy-filtered frame of the synthetic target with the confirmed track box and clip time.">
+<img class="media" src="{{ url_for('evidence',resource=incident.evidence_id) }}" alt="Privacy-filtered frame with the confirmed track box and observation time.">
 {% else %}<p>{{ incident.detail or 'Evidence retention elapsed.' }}</p>{% endif %}
-<dl class="facts"><div><dt>Clip time</dt><dd>{{ incident.confirmed_offset_ms|cliptime }}</dd></div><div><dt>Detector score</dt><dd>{{ '%.0f'|format(incident.score*100) }}%</dd></div></dl>
+<dl class="facts">{% if incident.upload_id %}<div><dt>Clip time</dt><dd>{{ incident.confirmed_offset_ms|cliptime }}</dd></div>{% else %}<div><dt>Observed</dt><dd>{{ incident.observed_ms|utctime }}</dd></div><div><dt>Camera</dt><dd>{{ incident.source_name }}</dd></div>{% endif %}<div><dt>Detector score</dt><dd>{{ '%.0f'|format(incident.score*100) }}%</dd></div></dl>
 </section>
 <section class="panel inset"><h2>Telegram notification</h2>
-<p>{{ 'Local simulator' if local_sender else 'Private Telegram chat' }}</p>
+<p>{{ ('Local simulator' if local_sender else 'Private Telegram chat') if incident.upload_id else 'Live laboratory delivery is disabled.' }}</p>
 {% for item in deliveries %}<p><strong>{{ 'Simulated acceptance' if local_sender and item.status=='accepted' else item.status|capitalize }}</strong>
 {% if item.detail and not (local_sender and item.status=='accepted') %}<small>{{ item.detail }}</small>{% endif %}</p>
 {% else %}<p>No eligible recipients.</p>{% endfor %}
 <dl class="stack"><dt>Linked incident ID</dt><dd><code>{{ incident.id }}</code></dd><dt>Analyzed</dt><dd>{{ incident.created_ms|utctime }}</dd><dt>Policy</dt><dd>{{ incident.policy_id }} · {{ incident.source_location }}</dd></dl></section></div>
-<section class="panel player"><h2>Source video</h2><p>{{ incident.source_name }} · Privacy-filtered playback · {{ incident.duration_ms|cliptime }}</p>
+{% if incident.upload_id %}<section class="panel player"><h2>Source video</h2><p>{{ incident.source_name }} · Privacy-filtered playback · {{ incident.duration_ms|cliptime }}</p>
 {% if incident.upload_expiry and incident.upload_expiry <= now_ms %}<p>Source video retention elapsed.</p>
 {% elif playable %}
-<video class="media" controls preload="metadata" aria-label="Source video at incident time" src="{{ url_for('video',resource=incident.upload_id) }}#t={{ incident.confirmed_offset_ms / 1000 }}"></video>
-{% else %}<p>Source playback is unavailable on this computer.</p>{% endif %}</section>
+<div class="tracking-player">
+<video controlsList="nofullscreen" id="tracking-video" class="media" data-tracks="{{ url_for('video_tracks',resource=incident.upload_id) }}" controls preload="metadata" aria-label="Source video at incident time" src="{{ url_for('video',resource=incident.upload_id) }}#t={{ incident.confirmed_offset_ms / 1000 }}"></video>
+<canvas id="tracking-canvas" aria-hidden="true"></canvas>
+<button type="button" id="tracking-fullscreen" class="fullscreen-button">Fullscreen</button>
+</div>
+<script src="{{ url_for('static',filename='tracking.js') }}" defer></script>
+{% else %}<p>Source playback is unavailable on this computer.</p>{% endif %}</section>{% endif %}
 {% endblock %}

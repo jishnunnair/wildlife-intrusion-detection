@@ -1,21 +1,22 @@
 {% extends 'base.html' %}
 {% block title %}Uploaded videos{% endblock %}
 {% block content %}
+{% if config.get('REAL_MODEL') %}<nav><a href="{{ url_for('live_page') }}">Live monitoring</a></nav>{% endif %}
 <div class="pagehead"><div><p class="eyebrow">Local station / Monitoring</p><h1>Uploaded videos</h1></div>
-<span class="pill">{{ 'Demo mode' if demo_mode else 'Model unavailable' }}</span></div>
+<span class="pill">{{ 'Demo mode' if demo_mode else ('AI Model Active' if config.get('REAL_MODEL') else 'Model unavailable') }}</span></div>
 <div class="columns">
 <section class="panel">
   <h2>Analyze a recording</h2>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-  {% if g.user.role in ('operator','admin') and demo_mode %}
+  {% if g.user.role in ('operator','admin') and (demo_mode or config.get('REAL_MODEL')) %}
   <form method="post" action="{{ url_for('upload') }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ session.csrf }}">
     <input type="hidden" name="request_key" value="{{ key }}">
     <div class="filebox"><label for="file">Video file</label><input type="file" name="file" id="file" accept=".mp4,video/mp4" aria-describedby="limits" required>
     <small id="limits">H.264 MP4 · 250 MiB · 10 min · up to 1920 × 1080</small></div>
-    <button class="primary">Analyze &amp; notify</button>
+    <button class="primary">{{ 'Analyze & notify' if demo_mode else 'Analyze video' }}</button>
   </form>
-  {% elif not demo_mode %}<p>Inference is unavailable. A validated model and class map are required.</p>
+  {% elif not demo_mode and not config.get('REAL_MODEL') %}<p>Inference is unavailable. A validated model and class map are required.</p>
   {% else %}<p>Viewer access allows you to inspect completed jobs and evidence. Uploads require an operator account.</p>{% endif %}
 </section>
 <aside class="panel inset">
@@ -24,7 +25,12 @@
   <p>Download a synthetic clip, then choose it as the video file. The positive clip confirms one fixture track. The negative clip has no tracks.</p>
   <div class="links"><a download href="{{ url_for('fixture',case='positive') }}">Positive MP4</a><a download href="{{ url_for('fixture',case='negative') }}">Negative MP4</a></div>
   <p class="footnote">{{ 'Telegram delivery is simulated on this computer.' if local_sender else 'Demo photos are sent to the enrolled private Telegram chat.' }}</p>
-  {% else %}<h2>Detector setup</h2><p>For the fixture demonstration, launch the application with <code>--demo</code>.</p>{% endif %}
+  {% elif config.get('REAL_MODEL') %}
+    <p class="eyebrow">AI Wildlife Detection</p>
+    <h2>YOLOv8 · {{ config.DETECTOR.names|length }} classes</h2>
+    <p>Trained wildlife detection with animal tracking, threat classification and automatic incident recording.</p>
+    <p>Laboratory mode: External alerts disabled.</p>
+    {% else %}<h2>Detector setup</h2><p>For the fixture demonstration, launch the application with <code>--demo</code>.</p>{% endif %}
 </aside></div>
 <section class="history"><h2>Recent jobs</h2>
 {% if jobs %}

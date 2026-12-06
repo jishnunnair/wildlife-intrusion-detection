@@ -3,6 +3,7 @@ import secrets
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Lock
 
 from flask import (Flask, Request, abort, g, jsonify, redirect, render_template, request,
                    send_file, url_for)
@@ -17,15 +18,15 @@ RUN = """SELECT r.id,r.state,r.source_name,r.source_location,r.last_offset_ms,r.
                 r.created_ms,r.ended_ms,u.duration_ms,u.id AS upload_id,
                 (SELECT count(*) FROM incident i JOIN detection d ON d.id=i.detection_id
                  WHERE d.run_id=r.id) AS incident_count FROM run r JOIN upload u ON u.id=r.upload_id"""
-CASE = """SELECT i.*,d.raw_label,d.track_key,r.source_name,r.source_location,r.id AS run_id,
+CASE = """SELECT i.*,d.raw_label,d.track_key,d.observed_ms,r.source_name,r.source_location,r.id AS run_id,
                  r.policy_id,r.model_id,u.id AS upload_id,u.duration_ms,u.expires_ms AS upload_expiry,
                  e.id AS evidence_id,e.state AS evidence_state,e.detail,e.expires_ms AS evidence_expiry,
                  e.object_key AS photo_key,u.object_key AS source_key
           FROM incident i JOIN detection d ON d.id=i.detection_id JOIN run r ON r.id=d.run_id
-          JOIN upload u ON u.id=r.upload_id JOIN evidence e ON e.incident_id=i.id"""
+          LEFT JOIN upload u ON u.id=r.upload_id JOIN evidence e ON e.incident_id=i.id"""
 
 
-def create_app(home, *, demo_mode=False, sender=None):
+def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, policy_path=None):
     home = Path(home).resolve()
     initialize(home)
 
@@ -52,7 +53,36 @@ def create_app(home, *, demo_mode=False, sender=None):
             if not admin:
                 raise RuntimeError("Create the local administrator before starting demo mode.")
             demo.seed(db, admin["id"], app.config["MODEL"], isinstance(app.config["SENDER"], LocalSender))
+    if model_manifest is not None:
+        from .registry import register_model
+        from .lab_policy import register_policy
+
+        if demo_mode or sender is not None:
+            raise ValueError("Real model mode requires local-only notifications.")
+
+        with database(home) as db:
+            admin = db.execute(
+                "SELECT id FROM account WHERE role='admin' AND enabled=1 LIMIT 1"
+            ).fetchone()
+
+        if not admin:
+            raise RuntimeError("Create a local administrator first.")
+
+        detector = register_model(home, model_manifest)
+        policy_id = register_policy(home, detector, admin["id"], policy_path)
+
+        app.config.update(
+            DETECTOR=detector,
+            MODEL=detector.sha,
+            LAB_POLICY=policy_id,
+            REAL_MODEL=True,
+            DETECTOR_LOCK=Lock()
+        )
+
     auth.install(app)
+    if app.config.get("REAL_MODEL"):
+        from .live_routes import install_live
+        install_live(app)
     app.jinja_env.filters["cliptime"] = clock_time
     app.jinja_env.filters["utctime"] = lambda ms: datetime.fromtimestamp(
         ms / 1000, timezone.utc).strftime("%d %b %Y, %H:%M UTC")
@@ -173,5 +203,36 @@ def create_app(home, *, demo_mode=False, sender=None):
     @app.get("/media/uploads/<resource>")
     def video(resource):
         return serve_private("upload", resource)
+
+    @app.get("/api/v1/uploads/<resource>/tracks")
+    def video_tracks(resource):
+        with database(home) as db:
+            row = db.execute(
+                "SELECT object_key,expires_ms FROM upload WHERE id=?",
+                (resource,)
+            ).fetchone()
+
+            if not row:
+                abort(404)
+
+            if row["expires_ms"] is not None and row["expires_ms"] <= now():
+                abort(410)
+
+            if not row["object_key"]:
+                abort(404)
+
+            path = (home / "uploads" / row["object_key"]).with_suffix(".tracks.json")
+
+            if not path.is_file():
+                abort(404)
+
+            audit(db, g.user["id"], "media_access", "upload", resource, "tracks_served")
+
+        return send_file(
+            path,
+            mimetype="application/json",
+            etag=False,
+            max_age=0
+        )
 
     return app

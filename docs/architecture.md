@@ -4,6 +4,8 @@
 
 The webcam is attached to the **computer running the capture worker**. A browser on a phone can view that camera after authentication. A video chosen on the phone or laptop is uploaded to the host explicitly. This distinction avoids accidentally opening the server's webcam when someone selects a file. Both paths join at the decoded-frame interface. One model and one policy engine therefore serve the demonstration.
 
+The local laboratory station supports a host webcam index and RTSP sources resolved from host environment variables. One capture-only process owns the device and publishes its latest sampled frame through shared memory. The live worker serializes inference with uploads, keeps each source's ByteTrack state separate, and opens a fresh tracker and voting window after a discontinuity. A failed capture is retried with delays from 1 to 30 seconds. The authenticated console polls an in-memory masked JPEG and records confirmed live observations in the existing SQLite detection and incident tables. Live runs snapshot the model, policy, name, location, zone and masks. This laboratory path does not queue external notifications.
+
 ```mermaid
 flowchart TB
   subgraph Host[Single site computer]

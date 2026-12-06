@@ -82,7 +82,9 @@ def recover(home):
         originals = {r[0] for r in db.execute("SELECT object_key FROM upload WHERE object_key IS NOT NULL")}
         evidence = {r[0] for r in db.execute("SELECT object_key FROM evidence WHERE object_key IS NOT NULL")}
     # Only service-owned filenames in this dedicated private store are managed.
-    for folder, known in (("uploads", originals | {Path(k).stem + ".view.mp4" for k in originals}),
+    for folder, known in (("uploads", originals
+                          | {Path(k).stem + ".view.mp4" for k in originals}
+                          | {Path(k).stem + ".tracks.json" for k in originals}),
                           ("evidence", evidence), ("staging", set())):
         for path in (home / folder).iterdir():
             if path.is_file() and len(path.name.split(".")[0]) == 24 and path.name not in known:
@@ -113,6 +115,10 @@ def serve(app, port):
         app.run(host="127.0.0.1", port=port, threaded=True, debug=False, use_reloader=False)
     finally:
         stopped.set()
+        if camera := app.extensions.get("live_monitor"):
+            worker = camera.stop()
+            if worker is not None:
+                worker.join()
         for thread in threads:
             thread.join(timeout=2)
 
@@ -124,7 +130,13 @@ def main():
     parser.add_argument("--port", type=int, default=5000)
     parser.add_argument("--add-user", choices=["operator", "viewer"], help="provision a named account and exit")
     parser.add_argument("--state-dir", type=Path, help="private parent directory for local stores")
+    parser.add_argument("--model", type=Path, help="Local ONNX model manifest")
+    parser.add_argument("--policy", type=Path, help="Laboratory threat configuration")
     args = parser.parse_args()
+    if args.model and (args.demo or args.telegram):
+        parser.error("Real model laboratory mode cannot use demo or Telegram mode.")
+    if bool(args.model) != bool(args.policy):
+        parser.error("Supply both --model and --policy.")
     if args.telegram and not args.demo:
         parser.error("The first milestone supports Telegram commissioning in explicit demo mode only.")
     os.umask(0o077)
@@ -151,7 +163,13 @@ def main():
             if args.telegram:
                 bind_private_chat(home)
             recover(home)
-            app = create_app(home, demo_mode=args.demo, sender=sender)
+            app = create_app(
+                home,
+                demo_mode=args.demo,
+                sender=sender,
+                model_manifest=args.model,
+                policy_path=args.policy
+            )
             serve(app, args.port)
     except (RuntimeError, ValueError, EOFError) as error:
         parser.exit(2, f"{error}\n")

@@ -31,3 +31,6 @@ __pycache__/
 /demo-telegram/
 /station/
 node_modules/
+
+# Windows user-bound Telegram credential
+telegram-token.enc

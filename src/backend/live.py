@@ -96,6 +96,8 @@ class LiveMonitor:
                     if reader.read() is not None:
                         return
                     sleep(0.05)
+                reason = reader.failure_reason
+                logging.getLogger(__name__).warning("Connection test failed for %s camera: %s", camera["kind"], reason)
             raise Problem("CAMERA_UNREACHABLE", "No camera frame arrived. Check the source and host permissions.", 503)
 
     def stop(self, actor=None, run_id=None):
@@ -165,7 +167,7 @@ class LiveMonitor:
                     slot = pts // round(FRAME_INTERVAL * 1000)
                     if slot <= last_slot:
                         continue
-                    last_slot, retry = slot, 1
+                    last_slot = slot
                     image = masked_frame(frame, masks)
                     with config["DETECTOR_LOCK"]:
                         predicted = detector.predict(image)
@@ -191,7 +193,15 @@ class LiveMonitor:
                                 (255, 255, 255), 1, cv2.LINE_AA)
                     preview = masked_frame(preview, masks)
                     ok, jpeg = cv2.imencode(".jpg", preview)
-                    self.latest = ("live", observed, jpeg.tobytes() if ok else None)
+                    if not ok:
+                        raise RuntimeError("Live preview JPEG encoding failed")
+                    self.latest = ("live", observed, jpeg.tobytes())
+                    retry = 1
+                if self.stop_event.is_set():
+                    return
+                reason = getattr(reader, "failure_reason", "camera disconnected")
+                logging.getLogger(__name__).warning("Run %s (%s): %s. Reconnecting in %ss",
+                                                    run["id"], kind, reason, retry)
             self.latest = ("reconnecting", self.latest[1], None)
             self.stop_event.wait(retry)
             retry = min(30, retry * 2)

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
@@ -13,7 +13,7 @@ import numpy as np
 from src.backend import demo
 from src.backend.analysis import process_next
 from src.backend.app import create_app
-from src.backend.capture import CameraReader
+from src.backend.capture import CameraReader, capture_frames
 from src.backend.live import camera_reference, camera_source
 from src.backend.media import Problem
 from src.backend.notifications import TelegramSender, dispatch_next
@@ -60,6 +60,23 @@ class FakeCamera:
 
 def blocked_camera(*_):
     sleep(30)
+
+
+class WindowsCaptureTests(unittest.TestCase):
+    def test_directshow_opens_at_native_resolution_and_releases_on_read_failure(self):
+        # Some Windows OpenCV builds omit optional logging bindings.
+        bindings = Mock(spec=["VideoCapture", "CAP_DSHOW", "error"])
+        bindings.error = cv2.error
+        device = bindings.VideoCapture.return_value
+        device.isOpened.return_value = True
+        device.read.return_value = False, None
+        with patch("src.backend.capture.cv2", bindings), patch("src.backend.capture.os.name", "nt"):
+            with self.assertRaises(SystemExit) as failure:
+                capture_frames("usb", 0, None, None, Event())
+        self.assertEqual(failure.exception.code, 3)
+        device.open.assert_called_once_with(0, bindings.CAP_DSHOW)
+        device.set.assert_not_called()
+        device.release.assert_called_once()
 
 
 class CameraTests(unittest.TestCase):

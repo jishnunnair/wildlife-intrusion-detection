@@ -34,7 +34,11 @@ Use the existing station Python environment with OpenCV and Supervision. On the 
 
 The same ONNX loader accepts YOLOv8n and compatible YOLOv8s detection exports. Point `--model` to the new manifest once the export is ready, keeping the declared class order and input dimensions consistent with the model and using a compatible lab policy. The live path uses OpenCV CPU inference. Real model and policy assets stay local.
 
+On Windows, USB webcams open with DirectShow at the device's native resolution. If opening fails, the station tries the default OpenCV backend. A disconnected or stalled source retries automatically. Check the station terminal for open failures, empty reads, worker exits and frame timeouts.
+
 ## Use regional Telegram alerts
+
+From the repository root, run `.\Start-Station.ps1` to start the existing regional private-test station. The launcher uses the current Windows account to decrypt `%LOCALAPPDATA%\WildlifeIntrusion\telegram-token.enc` (PowerShell DPAPI format) and passes the token in the child process environment. It uses the existing lab-console store, wildlife62 model and Telegram-enabled lab policy. Run `.\Start-Station.ps1 -CheckOnly` to verify the token can be loaded by the station interpreter without contacting Telegram. The normal launch keeps private tester authorization, region, consent and privacy settings in effect.
 
 The regional laboratory network delivers privacy-safe Telegram images for confirmed High and Critical encounters. A live camera uses its assigned region. For recorded footage, select the video, district and region, then click **Analyze Video**. The authenticated dashboard shows the annotated confirmation frame with any configured masks. Telegram sends a diagram for unreviewed footage. An administrator can approve a privacy-safe recording for a private Telegram test using the upload checkbox. Reviewed masked photos can also be shared using the optional rectangle editor. Playback remains available inside the authenticated station. Messages identify recorded footage as DEMO and include the clip offset and analysis time. Registered users receive alerts for their selected regions while their alerts are enabled.
 

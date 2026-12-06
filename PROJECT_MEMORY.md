@@ -52,7 +52,11 @@ On 3 December 2026, all 14 Python integration tests passed. The positive fixture
 
 The 6 December station Telegram milestone used synthetic camera and upload evidence with mocked Telegram HTTP responses. The regression covers commissioning, attempted use of an invalid token, role and CSRF checks, High and Critical photos, Medium suppression, incident and message IDs, masking, deduplication and the restart/token rotation behavior documented in docs/validation.md. Real setup and photo delivery to an authorized chat are pending. Estimated prototype progress is approximately 96%, up from the user's 94% estimate before this change.
 
-Remaining acceptance work includes a physical camera and RTSP trial, a completed YOLOv8s export and comparison, throughput and latency measurements, and authorized live Telegram delivery. The field release still requires locally approved policy, independent validation and operator review. The upload and live validation records are in docs/validation.md.
+Remaining acceptance work includes a physical RTSP trial, a completed YOLOv8s export and comparison, throughput and latency measurements, and authorized live Telegram delivery. The field release still requires locally approved policy, independent validation and operator review. The upload and live validation records are in docs/validation.md.
+
+On 6 December 2026 the laptop's OpenCV 4.14.0 build lacked the optional log-level setter. The capture child exited before opening a device, causing continuous reconnects. Windows USB capture now prefers DirectShow at native resolution with a default-backend open fallback. RTSP retains FFmpeg timeouts and suppresses native diagnostics containing source URLs. Parent logs distinguish open/read errors, worker exits and fresh-frame timeouts. Start-Station.ps1 loads the existing current-user DPAPI token into the regional private-test station child. Its offline token check passed.
+
+Physical acceptance used USB index 0 (640x480), the real wildlife62 ONNX model, ByteTrack and a disposable station. Two authenticated sessions each served eight distinct masked previews and stopped cleanly. Interrupting the capture worker in a separate session produced a reconnect followed by a fresh masked preview in the same run. All 56 working-checkout tests passed, including synthetic positive threats and mocked regional delivery. Real chat receipt for a live encounter and physical RTSP acceptance remain pending.
 
 ## Working preferences
 

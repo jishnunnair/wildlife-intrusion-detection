@@ -15,9 +15,9 @@ WIDTH, HEIGHT = 1280, 720
 
 def capture_frames(kind, source, pixels, metadata, stop):
     # Native capture errors can include a private RTSP URL.
-    with open(os.devnull, "wb") as null:
-        os.dup2(null.fileno(), 2)
-    cv2.setLogLevel(0)
+    if kind == "rtsp":
+        with open(os.devnull, "wb") as null:
+            os.dup2(null.fileno(), 2)
     camera = cv2.VideoCapture()
     try:
         if kind == "rtsp":
@@ -25,19 +25,22 @@ def capture_frames(kind, source, pixels, metadata, stop):
                 cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 4000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 4000,
             ])
         else:
-            camera.open(source)
-            if camera.isOpened():
-                camera.set(cv2.CAP_PROP_FRAME_WIDTH, WIDTH)
-                camera.set(cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT)
+            if os.name == "nt":
+                camera.open(source, cv2.CAP_DSHOW)
+            if not camera.isOpened():
+                camera.open(source)
+                if camera.isOpened():
+                    camera.set(cv2.CAP_PROP_FRAME_WIDTH, WIDTH)
+                    camera.set(cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT)
         if not camera.isOpened():
-            return
+            raise SystemExit(2)
         base, slot = monotonic(), -1
         while not stop.is_set():
             ok, frame = camera.read()
             captured = monotonic()
             observed = now()
             if not ok or frame is None or not frame.size:
-                return
+                raise SystemExit(3)
             next_slot = int((captured - base) / FRAME_INTERVAL)
             if next_slot == slot:
                 continue
@@ -50,7 +53,7 @@ def capture_frames(kind, source, pixels, metadata, stop):
                 np.frombuffer(pixels, dtype=np.uint8, count=frame.size)[:] = frame.ravel()
                 metadata[:] = (*frame.shape[:2], round(captured * 1_000_000), observed)
     except (OSError, cv2.error):
-        return
+        raise SystemExit(4) from None
     finally:
         camera.release()
 
@@ -90,6 +93,14 @@ class CameraReader:
             return stamp / 1_000_000, observed, pixels.copy().reshape((height, width, 3))
         finally:
             lock.release()
+
+    @property
+    def failure_reason(self):
+        code = self.process.exitcode
+        if code is None:
+            return "fresh frame deadline exceeded"
+        return {2: "device could not be opened", 3: "device returned no frame",
+                4: "capture driver error"}.get(code, f"capture worker exited ({code})")
 
     @property
     def active(self):

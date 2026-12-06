@@ -1,7 +1,6 @@
 """Flask entry points shared by the HTML console and the upload API."""
 import secrets
 import tempfile
-from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 
@@ -13,7 +12,7 @@ from . import auth, demo, media
 from .notifications import LocalSender, StationTelegram, install_settings
 from .regional import ACTIVE_REGIONS
 from .regional_admin import install_admin
-from .store import ROOT, audit, clock_time, database, digest, initialize, now, uid
+from .store import ist_time, ROOT, audit, clock_time, database, digest, initialize, now, uid
 from .uploads import accept
 
 RUN = """SELECT r.id,r.state,r.source_name,r.source_location,r.last_offset_ms,r.failure_code,
@@ -104,8 +103,7 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
         install_live(app)
         install_settings(app)
     app.jinja_env.filters["cliptime"] = clock_time
-    app.jinja_env.filters["utctime"] = lambda ms: datetime.fromtimestamp(
-        ms / 1000, timezone.utc).strftime("%d %b %Y, %H:%M UTC")
+    app.jinja_env.filters["isttime"] = ist_time
 
     @app.context_processor
     def mode():

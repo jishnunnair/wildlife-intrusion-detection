@@ -1,6 +1,5 @@
 """One durable, independently dispatched intent per incident and private recipient."""
 import hashlib
-from datetime import datetime, timezone
 from threading import Lock
 
 from flask import abort, g, render_template, request
@@ -8,7 +7,7 @@ from flask import abort, g, render_template, request
 import requests
 
 from .evidence import telegram_image
-from .store import DAY, audit, clock_time, database, now
+from .store import ist_time, DAY, audit, clock_time, database, now
 
 
 def entitled(row, level, at):
@@ -152,16 +151,13 @@ def alert_caption(row):
     def single_line(value):
         return " ".join(value.split())[:100]
 
-    def utc(ms):
-        return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec="seconds")
-
     if row["upload_id"] is not None:
         kind = "Uploaded video"
         timing = (f"Clip time {clock_time(row['confirmed_offset_ms'])} of {clock_time(row['duration_ms'])}"
-                  f"\nAnalyzed {utc(row['created_ms'])}")
+                  f"\nAnalyzed {ist_time(row['created_ms'])}")
     else:
         kind = {"usb": "Live webcam", "rtsp": "Live RTSP camera"}.get(row["camera_kind"], "Live camera")
-        timing = f"Observed {utc(row['observed_ms'] or row['created_ms'])}"
+        timing = f"Observed {ist_time(row['observed_ms'] or row['created_ms'])}"
     prefix = "DEMO / RECORDED FOOTAGE · " if row["upload_id"] is not None else (
         "DEMO · " if row["mode"] == "lab" else ""
     )
@@ -226,7 +222,7 @@ def dispatch_next(app):
     caption = alert_caption(row)
     photo = None
     if row["expires_ms"] and row["expires_ms"] > at:
-        photo = telegram_image(home, row, private_review=bool(recipient_id and row["upload_id"]),
+        photo = telegram_image(home, row, private_review=recipient_id is not None,
                                demo=app.config["DEMO"])
     if photo is None and not app.config["DEMO"]:
         detail = "Masked evidence unavailable" if row["masked"] else "Source privacy masks are required"

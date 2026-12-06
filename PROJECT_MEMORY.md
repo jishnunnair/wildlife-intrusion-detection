@@ -58,6 +58,14 @@ On 6 December 2026 the laptop's OpenCV 4.14.0 build lacked the optional log-leve
 
 Physical acceptance used USB index 0 (640x480), the real wildlife62 ONNX model, ByteTrack and a disposable station. Two authenticated sessions each served eight distinct masked previews and stopped cleanly. Interrupting the capture worker in a separate session produced a reconnect followed by a fresh masked preview in the same run. All 56 working-checkout tests passed, including synthetic positive threats and mocked regional delivery. Real chat receipt for a live encounter and physical RTSP acceptance remain pending.
 
+## Live evidence and dashboard update, 6 December 2026
+
+The user confirmed real-time webcam detection and actual regional Telegram delivery. A named administrator can approve a privacy-safe camera view at start for that run's private test. The run pins approval alongside its privacy masks. The commissioned private chat and authorized regional private testers can receive the confirmation JPEG. Ordinary regional recipients receive a diagram for unmasked footage. Approval defaults off for each new run.
+
+The live preview draws boxes from 65% confidence. Inference, tracking and policy confirmation retain their existing thresholds. The upload mask editor overlays rectangles on one video and exposes playback and seeking. An unavailable camera preview shows its connection state. Dashboard times, new camera overlays and new Telegram captions use IST. Stored instants remain UTC epoch milliseconds, and clip offsets remain elapsed time.
+
+All 58 tests passed in the working checkout, including the four local preparation tests. Synthetic live detections at 64% and 65% both confirmed while only the latter displayed a box. The regional private-test sender received the exact approved live JPEG. Headless Chrome passed the upload smoke test and a separate station check for mask alignment, drawing, clearing, playback, seeking, idle and reconnect states, and IST. Telegram traffic was mocked for this regression.
+
 ## Working preferences
 
 Read this file with AGENTS.md, SRS.md and README.md at task start. Preserve approved requirements, keep implementation and documentation aligned, and record meaningful changes here. GitHub main is the default source of truth. Verify then commit and push completed changes. Keep private data, secrets and temporary build files local. Read-only questions need no commit.

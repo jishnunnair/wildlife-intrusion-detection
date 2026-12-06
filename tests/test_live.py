@@ -17,7 +17,7 @@ from src.backend.capture import CameraReader, capture_frames
 from src.backend.live import camera_reference, camera_source
 from src.backend.media import Problem
 from src.backend.notifications import TelegramSender, dispatch_next
-from src.backend.store import create_account, database, initialize, now
+from src.backend.store import create_account, database, initialize, ist_time, now
 from src.station.model import Animal
 
 
@@ -240,6 +240,27 @@ class CameraTests(unittest.TestCase):
             with database(self.home) as db:
                 self.assertEqual(restarted.config["STATION_TELEGRAM"].commissioned_recipient(db), "test-recipient")
                 self.assertIsNone(rotated.config["STATION_TELEGRAM"].commissioned_recipient(db))
+
+    def test_live_preview_filters_boxes_without_filtering_confirmations(self):
+        self.assertEqual(ist_time(18 * 3600_000 + 30 * 60_000), "02 Jan 1970, 00:00:00 IST")
+        self.monitor.reader = lambda *_: FakeCamera(30, Event())
+        self.monitor.tracker = FakeTracker
+        self.app.config["DETECTOR"].predict = lambda _: [
+            Animal("elephant", 0.64, (0.2, 0.25, 0.4, 0.8), 1),
+            Animal("elephant", 0.65, (0.6, 0.25, 0.8, 0.8), 2),
+        ]
+        self.post(self.admin, "/live/cameras", name="Gate", location="Test", kind="usb", reference="0", enabled="1")
+        with database(self.home) as db:
+            camera = db.execute("SELECT id FROM camera").fetchone()[0]
+        self.assertEqual(self.post(self.admin, "/live/start", camera_id=camera).status_code, 303)
+        self.until(self.incident)
+        preview = self.admin.get("/api/v1/live/preview", query_string={"run": self.monitor.run_id})
+        image = cv2.imdecode(np.frombuffer(preview.data, np.uint8), cv2.IMREAD_COLOR)
+        self.assertGreater(image[60, 31].min(), 210)
+        self.assertLess(image[60, 95].min(), 100)
+        with database(self.home) as db:
+            scores = db.execute("SELECT score FROM detection ORDER BY score").fetchall()
+            self.assertEqual([r[0] for r in scores], [0.64, 0.65])
 
     def test_reconnect_resets_votes_and_history_preserves_source(self):
         released = [Event(), Event()]

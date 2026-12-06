@@ -15,7 +15,7 @@
   <p>The configured private recipient is unavailable or ineligible.</p>
   {% endif %}
   {% if recipient %}<p>Private recipient account <strong>{{ recipient.username }}</strong></p>{% endif %}
-  {% if test %}<p>Telegram accepted the setup test on {{ test.accepted_ms|utctime }}. Message ID {{ test.message_id }}.</p>{% endif %}
+  {% if test %}<p>Telegram accepted the setup test on {{ test.accepted_ms|isttime }}. Message ID {{ test.message_id }}.</p>{% endif %}
   {% if result %}<p role="status">{{ result }}</p>{% endif %}
   {% if can_test %}
   <form method="post">

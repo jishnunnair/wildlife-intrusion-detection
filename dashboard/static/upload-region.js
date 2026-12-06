@@ -15,6 +15,28 @@ if (district) {
 
 const video = document.querySelector("#mask-video");
 const canvas = document.querySelector("#mask-canvas");
+const preview = document.querySelector("#mask-preview");
+const feedback = document.querySelector("#mask-status");
+const play = document.querySelector("#mask-play");
+const seek = document.querySelector("#mask-seek");
+play.addEventListener("click", () => {
+    if (video.paused) video.play().catch(() => { feedback.textContent = "Unable to play this recording."; });
+    else video.pause();
+});
+seek.addEventListener("input", () => { video.currentTime = Number(seek.value); });
+video.addEventListener("play", () => { play.textContent = "Pause"; });
+video.addEventListener("pause", () => { play.textContent = "Play"; });
+video.addEventListener("timeupdate", () => { seek.value = video.currentTime; });
+video.addEventListener("loadeddata", () => {
+    seek.max = video.duration;
+    preview.hidden = false;
+    feedback.textContent = "";
+    redraw();
+});
+video.addEventListener("error", () => {
+    preview.hidden = true;
+    feedback.textContent = "The browser could not preview this recording.";
+});
 const ctx = canvas.getContext("2d");
 const masks = document.querySelector("#upload-masks");
 const confirmLabel = document.querySelector("#mask-confirm");
@@ -26,7 +48,7 @@ let clipUrl = null;
 function redraw(end) {
     if (!video.videoWidth || video.readyState < 2) return;
     canvas.height = Math.max(1, Math.round(canvas.width * video.videoHeight / video.videoWidth));
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "black";
     const areas = end && start ? [...rectangles, [start, end]] : rectangles;
     for (const [[x, y], [u, v]] of areas) {
@@ -44,6 +66,9 @@ function updateMasks() {
 document.querySelector("#file").addEventListener("change", event => {
     const approval = document.querySelector("[name=private_photo_reviewed]");
     if (approval) approval.checked = false;
+    preview.hidden = true;
+    feedback.textContent = event.target.files.length ? "Loading recording..." : "Select a video to review its privacy masks.";
+    seek.value = 0;
     video.removeAttribute("src");
     video.load();
     if (clipUrl) URL.revokeObjectURL(clipUrl);
@@ -54,9 +79,6 @@ document.querySelector("#file").addEventListener("change", event => {
     if (clipUrl) video.src = clipUrl;
     updateMasks();
 });
-for (const event of ["loadeddata", "seeked", "timeupdate", "pause"]) {
-    video.addEventListener(event, () => redraw());
-}
 function point(event) {
     const box = canvas.getBoundingClientRect();
     const clamp = value => Math.max(0, Math.min(1, value));

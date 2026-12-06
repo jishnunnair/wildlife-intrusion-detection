@@ -1,10 +1,9 @@
 """Render incident images and select footage eligible for external delivery."""
-from datetime import datetime, timezone
 
 import cv2
 import numpy as np
 
-from .store import clock_time
+from .store import ist_time, clock_time
 
 
 def polygon(vertices, width, height):
@@ -24,7 +23,7 @@ def annotate_evidence(image, box, name, score, level, pts, observed):
     p1, p2 = polygon([box[:2], box[2:]], w, h)
     cv2.rectangle(image, p1, p2, (145, 221, 203), 2)
     instant = (clock_time(pts) if observed is None else
-               datetime.fromtimestamp(observed / 1000, timezone.utc).strftime("%H:%M:%S UTC"))
+               ist_time(observed, "%H:%M:%S %Z"))
     label = f"{name}  {score:.0%}  {level.upper()}  {instant}"
     cv2.putText(image, label, (16, h - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.53, (230, 245, 235), 1, cv2.LINE_AA)
 

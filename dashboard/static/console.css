@@ -120,6 +120,11 @@ progress {width:100%;height:10px;accent-color:#64d9bc}
     object-fit: contain;
 }
 
-#mask-editor video, #mask-editor canvas { display: block; max-width: 100%; height: auto; margin: .5rem 0; }
+[hidden] { display: none !important; }
+.columns { align-items: start; }
+#live-frame { aspect-ratio: auto; height: auto; width: auto; max-width: 100%; }
+.mask-surface { position: relative; width: min(100%, 480px); margin: .5rem 0; }
+.mask-surface video { display: block; width: 100%; height: auto; }
+.mask-surface canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #mask-editor canvas { touch-action: none; cursor: crosshair; }
 #mask-confirm[hidden] { display: none; }

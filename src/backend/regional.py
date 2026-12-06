@@ -1,8 +1,7 @@
 """Regional message audiences and durable delivery for the laboratory station."""
-from datetime import datetime, timezone
 
 from .evidence import telegram_image
-from .store import clock_time, database, now, uid
+from .store import ist_time, clock_time, database, now, uid
 
 ALERT_AGE = 300_000
 RECORDING_AGE = 3_600_000
@@ -63,9 +62,6 @@ def add_audience(db, message_id, at, *, exclude_chat=None):
     """, (at, message_id, exclude_chat))
 
 
-def utc(ms):
-    return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec="seconds")
-
 
 def enqueue_incident(db, run, incident, created, observed, rule, score, *,
                      exclude_chat=None, test_only=False, clip_offset=None):
@@ -81,7 +77,7 @@ def enqueue_incident(db, run, incident, created, observed, rule, score, *,
                             (run["upload_region_id"],)).fetchone()
         source = "DEMO / RECORDED FOOTAGE"
         name = " ".join(run["source_name"].split())[:100]
-        timing = f"Recording {name} · Clip time {clock_time(clip_offset)} · Analyzed {utc(created)}"
+        timing = f"Recording {name} · Clip time {clock_time(clip_offset)} · Analyzed {ist_time(created)}"
         guidance = "Recorded exercise only."
         max_age = RECORDING_AGE
     else:
@@ -93,7 +89,7 @@ def enqueue_incident(db, run, incident, created, observed, rule, score, *,
             WHERE c.id=? AND c.enabled=1
         """, (run["camera_id"],)).fetchone()
         source = "DEMO"
-        timing = f"Camera {run['source_name']} · Observed {utc(observed)}"
+        timing = f"Camera {run['source_name']} · Observed {ist_time(observed)}"
         guidance = "Keep your distance. Do not approach the animal. Follow local wildlife officials' guidance."
         max_age = ALERT_AGE
     if region is None:
@@ -180,7 +176,7 @@ def dispatch_regional(app):
         photo = None
         if row["incident_id"] is not None:
             if row["expires_ms"] and row["expires_ms"] > at:
-                photo = telegram_image(home, row, private_review=bool(test_only and row["upload_id"]))
+                photo = telegram_image(home, row, private_review=test_only)
             if not photo:
                 source = "Recording" if row["upload_id"] else "Camera"
                 detail = "Masked evidence unavailable" if row["masked"] else f"{source} privacy masks are required"

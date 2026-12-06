@@ -18,6 +18,9 @@
           <option value="{{ camera.id }}">{{ camera.name }} · {{ camera.location }}</option>
         {% endfor %}
       </select>
+      {% if g.user.role == 'admin' and (config.REGIONAL_TEST_ONLY or config.STATION_TELEGRAM) %}
+      <label><input type="checkbox" name="private_photo_reviewed" value="1"> I reviewed this camera view and approve incident photos for this run’s private Telegram test.</label>
+      {% endif %}
       <button class="primary">Start camera</button>
     </form>
     <form method="post" action="{{ url_for('live_stop') }}" id="live-stop"{% if not active %} hidden{% endif %}>
@@ -62,7 +65,7 @@
   <p><a href="{{ url_for('live_page') }}">Refresh history</a></p>
   {% for item in detections %}
   <div class="row">
-    <span><strong>{{ item.raw_label }}</strong><small>{{ item.source_name }} · {{ item.source_location }} · {{ item.observed_ms|utctime }}</small></span>
+    <span><strong>{{ item.raw_label }}</strong><small>{{ item.source_name }} · {{ item.source_location }} · {{ item.observed_ms|isttime }}</small></span>
     <span>{{ '%.0f'|format(item.score*100) }}% · Track {{ item.track_key }} · {{ item.level|capitalize }}</span>
     {% if item.incident_id %}<a href="{{ url_for('incident', incident_id=item.incident_id) }}">Open incident</a>{% endif %}
   </div>

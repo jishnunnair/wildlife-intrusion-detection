@@ -5,6 +5,7 @@ import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from werkzeug.security import generate_password_hash
@@ -24,6 +25,13 @@ def uid():
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
+
+
+def ist_time(ms, fmt="%d %b %Y, %H:%M:%S %Z"):
+    return datetime.fromtimestamp(ms / 1000, IST).strftime(fmt)
 
 
 def clock_time(ms):

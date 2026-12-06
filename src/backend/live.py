@@ -3,7 +3,6 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timezone
 from threading import Event, Lock, Thread
 from time import monotonic, sleep
 from urllib.parse import urlsplit
@@ -16,7 +15,7 @@ from .capture import CameraReader, FRAME_INTERVAL, STALE_SECONDS
 from .media import Problem
 from .notifications import station_recipient
 from .overlay import annotate
-from .store import audit, database, now, uid
+from .store import ist_time, audit, database, now, uid
 from src.station.model import Tracker
 
 
@@ -54,7 +53,7 @@ class LiveMonitor:
         # The worker replaces this tuple atomically. Preview and status share one frame.
         self.latest = ("idle", None, None)
 
-    def start(self, camera_id, actor):
+    def start(self, camera_id, actor, *, private_photo_reviewed=False):
         with self.control:
             self.require_idle()
             config = self.app.config
@@ -72,7 +71,9 @@ class LiveMonitor:
                     "VALUES(?,1,?,?,?,?,'lab',?,?,?,?,?,'running',?,?)",
                     (run_id, camera_id, actor, config["MODEL"], config["LAB_POLICY"], camera["name"],
                      camera["location"], camera["zone_json"], camera["masks_json"],
-                     json.dumps(dict(sample_hz=5, window=10, votes=6, photo_evidence=True, tracker="ByteTrack", camera_kind=camera["kind"])),
+                     json.dumps(dict(sample_hz=5, window=10, votes=6, photo_evidence=True,
+                                     private_photo_reviewed=private_photo_reviewed, tracker="ByteTrack",
+                                     camera_kind=camera["kind"])),
                      started, started))
                 run = db.execute("SELECT * FROM run WHERE id=?", (run_id,)).fetchone()
                 audit(db, actor, "live_started", "run", run_id, "accepted")
@@ -187,8 +188,8 @@ class LiveMonitor:
                                    regional_test_only=config.get("REGIONAL_TEST_ONLY", False))
                         db.execute("UPDATE run SET last_offset_ms=? WHERE id=?", (pts, run["id"]))
                         db.execute("UPDATE camera SET last_frame_ms=? WHERE id=?", (observed, run["camera_id"]))
-                    preview = annotate(image, animals, levels, threshold=0.1, track_prefix=f"{generation}/")
-                    timestamp = datetime.fromtimestamp(observed / 1000, timezone.utc).strftime("%H:%M:%S UTC")
+                    preview = annotate(image, animals, levels, threshold=0.65, track_prefix=f"{generation}/")
+                    timestamp = ist_time(observed, "%H:%M:%S %Z")
                     cv2.putText(preview, timestamp, (8, height - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.55,
                                 (255, 255, 255), 1, cv2.LINE_AA)
                     preview = masked_frame(preview, masks)

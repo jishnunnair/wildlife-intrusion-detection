@@ -161,6 +161,16 @@ class RegionalTests(unittest.TestCase):
         self.assertGreater(image[:, -20:].mean(), 150)
         self.assertEqual(self.deliveries(), [(101, "accepted")])
 
+    def test_ordinary_regional_delivery_withholds_unmasked_camera_pixels(self):
+        self.join(101, 1)
+        with database(self.home) as db:
+            db.execute("UPDATE run SET masks_json='[]', settings_json=?", ('{"photo_evidence":true,"private_photo_reviewed":true}',))
+        self.encounter()
+        with patch.object(self.sender, "send", return_value=("accepted", 9, "Accepted", 200, None)) as send:
+            self.assertTrue(dispatch_regional(self.app))
+        image = cv2.imdecode(np.frombuffer(send.call_args.args[2], np.uint8), cv2.IMREAD_COLOR)
+        self.assertEqual(int(image[100, 100].max()), 0)
+
     def test_camera_without_privacy_masks_cannot_send_evidence(self):
         self.join(101, 1)
         with database(self.home) as db:
@@ -348,7 +358,7 @@ class RegionalTests(unittest.TestCase):
         data = kwargs["data"]
         self.assertEqual(data["chat_id"], 101)
         for text in ("DEMO / RECORDED FOOTAGE", "HIGH", "elephant", "92.0%", "Pathanamthitta / Malayalappuzha",
-                     "Clip time", "Analyzed", "+00:00", "Recorded exercise only"):
+                     "Clip time", "Analyzed", "IST", "Recorded exercise only"):
             self.assertIn(text, data["caption"])
         image = cv2.imdecode(np.frombuffer(kwargs["files"]["photo"][1], np.uint8), cv2.IMREAD_COLOR)
         self.assertLess(image[:, :32].max(), 12)
@@ -432,10 +442,17 @@ class RegionalTests(unittest.TestCase):
             db.execute("UPDATE rule SET level='critical'")
             db.execute("""
                 UPDATE camera SET zone_json=(SELECT zone_json FROM run WHERE id='run'),
-                                  masks_json=(SELECT masks_json FROM run WHERE id='run')
+                                  masks_json='[]'
                 WHERE id='cam2'
             """)
-        self.assertEqual(self.post(client, "/live/start", camera_id="cam2").status_code, 303)
+        with database(self.home) as db:
+            create_account(db, "operator", "example-password", "operator")
+        form = dict(camera_id="cam2", private_photo_reviewed="1")
+        self.assertEqual(self.post(self.login("operator"), "/live/start", **form).status_code, 403)
+        self.app.config["REGIONAL_TEST_ONLY"] = False
+        self.assertEqual(self.post(client, "/live/start", **form).status_code, 403)
+        self.app.config["REGIONAL_TEST_ONLY"] = True
+        self.assertEqual(self.post(client, "/live/start", **form).status_code, 303)
         try:
             self.assertTrue(finished.wait(7), "Synthetic live source did not finish.")
         finally:
@@ -452,6 +469,10 @@ class RegionalTests(unittest.TestCase):
             self.assertEqual(send.call_args.args[0], 101)
             self.assertIn("PRIVATE TEST", send.call_args.args[1])
             self.assertIn("CRITICAL", send.call_args.args[1])
+            with database(self.home) as db:
+                photo = db.execute("SELECT e.object_key FROM evidence e JOIN incident i ON i.id=e.incident_id "
+                                   "JOIN detection d ON d.id=i.detection_id WHERE d.run_id=?", (monitor.run_id,)).fetchone()
+            self.assertEqual(send.call_args.args[2], (self.home / "evidence" / photo[0]).read_bytes())
             self.assertEqual(self.post(client, "/admin/users", action="test_recipient", id=ids[101]).status_code, 303)
             self.assertFalse(dispatch_regional(self.app))
             self.assertEqual(send.call_count, 1)

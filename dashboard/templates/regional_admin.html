@@ -74,9 +74,9 @@
         <div class="regional-card">
           <h2>{{ camera.name }}</h2>
           <p>{{ camera.kind|upper }} · {{ camera_status(camera)|trim }}
-            {% if camera.last_frame_ms %} · Last frame {{ camera.last_frame_ms|utctime }}{% endif %}</p>
+            {% if camera.last_frame_ms %} · Last frame {{ camera.last_frame_ms|isttime }}{% endif %}</p>
           {% if section == 'cameras' %}
-            <p>{{ 'Privacy masks configured' if camera.masked else 'Privacy masks required for photo alerts' }}</p>
+            <p>{{ 'Privacy masks configured' if camera.masked else 'Unmasked photos require administrator approval for each private test run' }}</p>
             <form class="regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
               {{ csrf() }}<input type="hidden" name="id" value="{{ camera.id }}">
               <label>Region <select name="region">
@@ -122,10 +122,10 @@
     {% elif section in ['detections','alerts'] %}
       <div class="regional-card regional-table">
       {% if section == 'detections' %}
-        <table aria-label="Detections"><thead><tr><th>Animal</th><th>Confidence</th><th>Threat</th><th>Source</th><th>UTC</th><th>Evidence</th></tr></thead>
+        <table aria-label="Detections"><thead><tr><th>Animal</th><th>Confidence</th><th>Threat</th><th>Source</th><th>IST</th><th>Evidence</th></tr></thead>
           <tbody>{% for row in rows[:page_size] %}
             <tr><td>{{ row.raw_label }}</td><td>{{ '%.1f'|format(row.score * 100) }}%</td><td>{{ row.level|upper }}</td>
-            <td>{{ row.source_name }}</td><td>{{ (row.observed_ms or row.recorded_ms)|utctime }}</td>
+            <td>{{ row.source_name }}</td><td>{{ (row.observed_ms or row.recorded_ms)|isttime }}</td>
             <td>{% if row.incident_id %}<a href="{{ url_for('incident', incident_id=row.incident_id) }}">Open incident</a>{% else %}—{% endif %}</td></tr>
           {% else %}<tr><td colspan="6">No detections recorded.</td></tr>{% endfor %}</tbody>
         </table>
@@ -133,9 +133,9 @@
         <table aria-label="Regional deliveries"><thead><tr><th>Incident / broadcast</th><th>Registered user</th><th>Outcome</th><th>Attempts</th><th>Telegram ID</th></tr></thead>
           <tbody>{% for row in rows[:page_size] %}
             <tr><td>{% if row.incident_id %}<a href="{{ url_for('incident', incident_id=row.incident_id) }}">{{ row.incident_id }}</a>
-              {% else %}Broadcast <code>{{ row.message_id }}</code>{% endif %}<small>{{ row.confirmed_ms|utctime }}</small></td>
+              {% else %}Broadcast <code>{{ row.message_id }}</code>{% endif %}<small>{{ row.confirmed_ms|isttime }}</small></td>
             <td><code>{{ row.subscriber_id or '—' }}</code></td><td>{{ 'Telegram API accepted' if row.status == 'accepted' else row.status|capitalize }}{% if row.detail %}<small>{{ row.detail }}</small>{% endif %}
-            {% if row.status == 'retry' %}<small>Due {{ row.due_ms|utctime }}</small>{% endif %}</td>
+            {% if row.status == 'retry' %}<small>Due {{ row.due_ms|isttime }}</small>{% endif %}</td>
             <td>{{ row.attempts }}</td><td>{{ row.telegram_message_id or '—' }}</td></tr>
           {% else %}<tr><td colspan="5">No regional delivery records.</td></tr>{% endfor %}</tbody>
         </table>
@@ -196,7 +196,7 @@
         {% for row in readiness %}<p>{{ row.district }} / {{ row.name }} · {{ row.recipients }} eligible recipients · {{ row.cameras }} enabled, mapped cameras with masks</p>
         {% else %}<p>Enable a district and region with notifications.</p>{% endfor %}
         <p>For zero recipients, check consent, alerts and region membership in <a href="{{ url_for('regional_admin', section='users') }}">User Management</a>. Private testing also requires test authorization.</p>
-        <p>Uploads only need a selected region. For live alerts, <a href="{{ url_for('regional_admin', section='cameras') }}">assign an enabled camera with reviewed privacy masks</a>.</p>
+        <p>Uploads only need a selected region. For live alerts, <a href="{{ url_for('regional_admin', section='cameras') }}">assign an enabled camera to its region</a>.</p>
         <a href="{{ url_for('regional_admin', section='alerts') }}">Delivery history and failure reasons</a>
       </div>
     {% endif %}

@@ -38,8 +38,15 @@
       <summary>Optional privacy masks</summary>
       <p>The station saves the confirmed frame. Telegram uses a diagram unless the photo is approved for private testing or you review a masked recording.</p>
       <p>To share a masked image, review the recording and drag rectangles over private areas. The same rectangles cover every frame.</p>
-      <video id="mask-video" controls muted preload="metadata" aria-label="Review the selected recording" width="480"></video>
-      <canvas id="mask-canvas" width="480" height="270" aria-label="Drag to mask a rectangle on the paused frame"></canvas>
+      <div id="mask-preview" hidden>
+        <div class="mask-surface">
+          <video id="mask-video" muted playsinline preload="metadata" aria-label="Selected recording"></video>
+          <canvas id="mask-canvas" aria-label="Drag to mask a rectangle on the paused frame"></canvas>
+        </div>
+        <button id="mask-play" type="button">Play</button>
+        <input id="mask-seek" type="range" min="0" step="0.01" value="0" aria-label="Recording position in seconds">
+      </div>
+      <p id="mask-status" role="status">Select a video to review its privacy masks.</p>
       <button type="button" id="mask-clear">Clear masks</button>
       <span id="mask-count" aria-live="polite"></span>
       <label hidden id="mask-confirm"><input type="checkbox" name="masks_reviewed" value="1"> I reviewed the whole clip and the masked image is safe to share.</label>
@@ -72,7 +79,7 @@
 </aside></div>
 <section class="history"><h2>Recent jobs</h2>
 {% if jobs %}
-<div class="rows">{% for job in jobs %}<a class="row" href="{{ url_for('job',run_id=job.id) }}"><span><strong>{{ job.source_name }}</strong><small>{{ job.created_ms|utctime }}</small></span>
+<div class="rows">{% for job in jobs %}<a class="row" href="{{ url_for('job',run_id=job.id) }}"><span><strong>{{ job.source_name }}</strong><small>{{ job.created_ms|isttime }}</small></span>
 <span>{{ job.incident_count }} incident{{ '' if job.incident_count == 1 else 's' }}</span><span class="state {{ job.state }}">{{ job.state|capitalize }}</span></a>{% endfor %}</div>
 {% else %}<div class="empty">No video jobs yet. Submitted recordings will appear here.</div>{% endif %}</section>
 {% endblock %}

@@ -86,7 +86,12 @@ def install_live(app):
     @app.post("/live/start")
     def live_start():
         require_role("admin", "operator")
-        monitor.start(request.form.get("camera_id"), g.user["id"])
+        reviewed = request.form.get("private_photo_reviewed") == "1"
+        if reviewed:
+            require_role("admin")
+            if not (app.config.get("REGIONAL_TEST_ONLY") or app.config.get("STATION_TELEGRAM")):
+                raise Problem("PHOTO_REVIEW", "Start the station with a private test destination.", 403)
+        monitor.start(request.form.get("camera_id"), g.user["id"], private_photo_reviewed=reviewed)
         return redirect(url_for("live_page"), 303)
 
     @app.post("/live/stop")

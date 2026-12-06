@@ -31,9 +31,12 @@
     </fieldset>
     {% endif %}
     {% if not demo_mode %}
+    {% if g.user.role == 'admin' and (config.REGIONAL_TEST_ONLY or config.STATION_TELEGRAM) %}
+    <label><input type="checkbox" name="private_photo_reviewed" value="1"> I reviewed this whole recording and approve sharing its incident photo in the private Telegram test.</label>
+    {% endif %}
     <details id="mask-editor">
       <summary>Optional privacy masks</summary>
-      <p>By default the alert image shows the detection box and label on a blank background. Video playback stays in the station.</p>
+      <p>The station saves the confirmed frame. Telegram uses a diagram unless the photo is approved for private testing or you review a masked recording.</p>
       <p>To share a masked image, review the recording and drag rectangles over private areas. The same rectangles cover every frame.</p>
       <video id="mask-video" controls muted preload="metadata" aria-label="Review the selected recording" width="480"></video>
       <canvas id="mask-canvas" width="480" height="270" aria-label="Drag to mask a rectangle on the paused frame"></canvas>

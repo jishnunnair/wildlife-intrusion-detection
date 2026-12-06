@@ -9,7 +9,7 @@ import numpy as np
 import subprocess
 
 from . import demo, media
-from .analysis import polygon
+from .evidence import polygon
 from .media import Problem
 from .regional import ACTIVE_REGIONS
 from .store import database, digest, now, uid
@@ -64,7 +64,8 @@ def selected_region(db, district_id, region_id):
     return scope
 
 
-def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None, masks_reviewed=False):
+def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None, masks_reviewed=False,
+           private_photo_reviewed=False):
     if not key or len(key) > 128 or not key.isascii() or not key.isprintable():
         raise Problem("REQUEST_KEY", "Supply a request key of up to 128 printable characters.", 400)
     if not file or not file.filename:
@@ -102,6 +103,11 @@ def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None,
                 out.write(chunk)
         sha = digest(staging)
         with database(home) as db:
+            if private_photo_reviewed:
+                private_route = test_only or (region_id is None and app.config.get("STATION_TELEGRAM"))
+                admin = db.execute("SELECT 1 FROM account WHERE id=? AND enabled=1 AND role='admin'", (actor,)).fetchone()
+                if not admin or is_demo or not private_route:
+                    raise Problem("PHOTO_REVIEW", "Photo approval requires an administrator and a private test destination.", 403)
             previous = db.execute("""
                 SELECT r.id,u.sha256,r.upload_region_id,r.masks_json,r.upload_test_only,r.settings_json
                 FROM upload u JOIN run r ON r.upload_id=u.id
@@ -112,6 +118,7 @@ def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None,
                     previous["upload_region_id"] == region_id
                     and json.loads(previous["settings_json"]).get("upload_district_id") == district_id
                     and (is_demo or json.loads(previous["masks_json"]) == json.loads(upload_masks))
+                    and bool(json.loads(previous["settings_json"]).get("private_photo_reviewed")) == private_photo_reviewed
                     and previous["upload_test_only"] == test_only
                 )
                 if previous["sha256"] != sha or not same_scope:
@@ -136,8 +143,8 @@ def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None,
 
         settings = {"sample_hz": 5, "window": 10, "votes": 6}
 
-        if not is_demo and not json.loads(masks):
-            settings["diagram_evidence"] = True
+        if not is_demo:
+            settings.update(photo_evidence=True, private_photo_reviewed=private_photo_reviewed)
 
         if is_demo:
             settings["fixture"] = app.config["CLIPS"][sha]

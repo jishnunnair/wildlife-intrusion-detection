@@ -137,9 +137,10 @@ class CameraTests(unittest.TestCase):
         demo.build_clips(self.home)
         body = (self.home / "fixtures/positive.mp4").read_bytes()
 
-        def analyze(key):
+        def analyze(key, *, approved=False):
             result = self.post(self.admin, "/uploads", request_key=key,
-                               masks_reviewed="1", masks="[[[0,0],[0.2,0],[0.2,1],[0,1]]]",
+                               private_photo_reviewed="1" if approved else "", masks_reviewed="1",
+                               masks="" if approved else "[[[0,0],[0.2,0],[0.2,1],[0,1]]]",
                                file=(io.BytesIO(body), "trail.mp4"))
             self.assertEqual(result.status_code, 303, result.data)
             with patch("src.station.model.Tracker", FakeTracker):
@@ -171,9 +172,12 @@ class CameraTests(unittest.TestCase):
             self.assertNotIn(b"fixture-token", test.data)
             self.assertEqual(self.post(self.admin, "/settings/telegram").status_code, 409)
 
-            analyze("after-test")
+            analyze("after-test", approved=True)
             self.assertTrue(dispatch_next(self.app))
             data = post.call_args.kwargs["data"]
+            with database(self.home) as db:
+                key = db.execute("SELECT e.object_key FROM evidence e JOIN delivery q ON q.incident_id=e.incident_id").fetchone()[0]
+            self.assertEqual(post.call_args.kwargs["files"]["photo"][1], (self.home / "evidence" / key).read_bytes())
             for field in ("Uploaded video", "trail.mp4", "Laboratory upload", "Clip time", "Analyzed", "Incident"):
                 self.assertIn(field, data["caption"])
             with database(self.home) as db:

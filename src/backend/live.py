@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 
 import cv2
 
-from .analysis import EncounterWindow, masked_frame, model_rules, record, tracked_observations
+from .evidence import masked_frame
+from .analysis import EncounterWindow, model_rules, record, tracked_observations
 from .capture import CameraReader, FRAME_INTERVAL, STALE_SECONDS
 from .media import Problem
 from .notifications import station_recipient
@@ -71,7 +72,7 @@ class LiveMonitor:
                     "VALUES(?,1,?,?,?,?,'lab',?,?,?,?,?,'running',?,?)",
                     (run_id, camera_id, actor, config["MODEL"], config["LAB_POLICY"], camera["name"],
                      camera["location"], camera["zone_json"], camera["masks_json"],
-                     json.dumps(dict(sample_hz=5, window=10, votes=6, tracker="ByteTrack", camera_kind=camera["kind"])),
+                     json.dumps(dict(sample_hz=5, window=10, votes=6, photo_evidence=True, tracker="ByteTrack", camera_kind=camera["kind"])),
                      started, started))
                 run = db.execute("SELECT * FROM run WHERE id=?", (run_id,)).fetchone()
                 audit(db, actor, "live_started", "run", run_id, "accepted")

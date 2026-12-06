@@ -2,27 +2,15 @@
 import hashlib
 import json
 import logging
-from datetime import datetime, timezone
 
 import cv2
 import numpy as np
 
 from . import demo, media, timeline
+from .evidence import annotate_evidence, masked_frame
 from .notifications import entitled, station_recipient
 from .regional import enqueue_incident
-from .store import DAY, clock_time, database, digest, now, uid
-
-
-def polygon(vertices, width, height):
-    return np.rint(np.array(vertices) * (width - 1, height - 1)).astype(np.int32)
-
-
-def masked_frame(frame, masks):
-    image = frame.copy()
-    height, width = image.shape[:2]
-    for vertices in masks:
-        cv2.fillPoly(image, [polygon(vertices, width, height)], (0, 0, 0))
-    return image
+from .store import DAY, database, digest, now, uid
 
 
 def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=None, notify=False,
@@ -42,13 +30,7 @@ def record(db, home, run, frame, pts, first_pts, observation, rule, *, observed=
                "VALUES(?,?,?,?,?,?,?)", (incident, detection, key, rule["level"], score, pts, created))
     diagram = bool(run["upload_id"] and json.loads(run["settings_json"]).get("diagram_evidence"))
     image = np.zeros_like(frame) if diagram else frame.copy()
-    h, w = image.shape[:2]
-    p1, p2 = polygon([box[:2], box[2:]], w, h)
-    cv2.rectangle(image, p1, p2, (145, 221, 203), 2)
-    instant = (clock_time(pts) if observed is None else
-               datetime.fromtimestamp(observed / 1000, timezone.utc).strftime("%H:%M:%S UTC"))
-    label = f"{rule['name']}  {score:.0%}  {rule['level'].upper()}  {instant}"
-    cv2.putText(image, label, (16, h - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.53, (230, 245, 235), 1, cv2.LINE_AA)
+    annotate_evidence(image, box, rule['name'], score, rule['level'], pts, observed)
     image = masked_frame(image, json.loads(run["masks_json"]))
     if diagram:
         cv2.putText(image, "Detection diagram - footage withheld", (12, 24),

@@ -9,7 +9,8 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
-from src.backend import demo
+from src.backend import demo, media
+from src.backend.evidence import annotate_evidence
 from src.backend.analysis import EncounterWindow, process_next, record
 from src.backend.app import create_app
 from src.backend.notifications import TelegramSender
@@ -371,6 +372,43 @@ class RegionalTests(unittest.TestCase):
         self.assertLess(int(image[:8, :8].max()), 5)  # JPEG ringing near the diagram title
         self.assertGreater(image.max(), 150)
         self.assertGreater(np.mean(image.max(axis=2) < 12), .85)
+
+        self.assertNotEqual(photo, self.confirmation_photo(client))
+        self.assertEqual(self.submit_clip(client, key="public", masks="", private_photo_reviewed="1").status_code, 403)
+
+    def confirmation_photo(self, client):
+        with database(self.home) as db:
+            row = db.execute("""SELECT e.id, d.* FROM evidence e JOIN incident i ON i.id=e.incident_id
+                                JOIN detection d ON d.id=i.detection_id""").fetchone()
+        url = "/api/v1/evidence/" + row["id"]
+        self.assertNotEqual(self.app.test_client().get(url).status_code, 200)
+        with client.get(url) as response:
+            self.assertEqual(response.status_code, 200)
+            photo = response.data
+        path = self.home / "fixtures/positive.mp4"
+        for _, pts, frame in media.samples(path):
+            if pts == row["last_offset_ms"]:
+                annotate_evidence(frame, [row[k] for k in ("x1", "y1", "x2", "y2")], row["raw_label"],
+                                  row["score"], row["level"], pts, None)
+                self.assertEqual(photo, cv2.imencode(".jpg", frame)[1].tobytes())
+                return photo
+        self.fail("Confirmation timestamp missing from decoded source")
+
+    def test_private_review_shares_confirmation_photo_only_after_admin_approval(self):
+        client = self.station_uploads(private=True)
+        self.join(101, 1)
+        with database(self.home) as db:
+            create_account(db, "operator", "example-password", "operator")
+            db.execute("UPDATE subscriber SET test_recipient=1 WHERE chat_id=101")
+        options = dict(masks="", masks_reviewed="", private_photo_reviewed="1")
+        self.assertEqual(self.submit_clip(self.login("operator"), **options).status_code, 403)
+        self.assertEqual(self.submit_clip(client, **options).status_code, 303)
+        self.assertEqual(self.submit_clip(client, masks="").status_code, 409)
+        self.process_upload()
+        expected = self.confirmation_photo(client)
+        with patch.object(self.sender, "send", return_value=("accepted", 17, "Accepted", 200, None)) as send:
+            self.assertTrue(dispatch_regional(self.app))
+        self.assertEqual(send.call_args.args[2], expected)
 
     def test_private_scope_pins_upload_mode_and_rechecks_test_authorization(self):
         client = self.station_uploads(private=True)

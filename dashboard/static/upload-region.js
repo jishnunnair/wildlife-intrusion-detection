@@ -42,6 +42,8 @@ function updateMasks() {
     redraw();
 }
 document.querySelector("#file").addEventListener("change", event => {
+    const approval = document.querySelector("[name=private_photo_reviewed]");
+    if (approval) approval.checked = false;
     video.removeAttribute("src");
     video.load();
     if (clipUrl) URL.revokeObjectURL(clipUrl);

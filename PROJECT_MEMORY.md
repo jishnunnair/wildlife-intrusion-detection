@@ -32,6 +32,12 @@ Read-only inspection of the demonstration store found automatic alerts and broad
 
 The full working checkout passed 54 tests. A disposable Chrome station accepted both upload modes. The actual ONNX and ByteTrack pipeline produced one Critical incident and one diagram accepted by a mock sender. Actual Telegram receipt and the physical-camera trial remain pending.
 
+## Photographic evidence update, 6 December 2026
+
+New upload and camera runs retain the annotated confirmation frame in the authenticated dashboard with configured privacy masks. For unmasked uploads, a named administrator may approve the recording at submission for the commissioned private chat or authorized regional private test. Unreviewed new footage uses a metadata-only external diagram. Historical evidence retains its original format. Fresh station processing is required to generate photographs for previously diagram-only incidents.
+
+All 55 regression tests passed locally, including confirmation-frame JPEG comparison, mock private Telegram delivery on both paths, regional audience controls and synthetic camera coverage. A disposable offline run of the real ONNX detector and ByteTrack confirmed a Critical tiger at 1.000 s. Its JPEG matched the annotated decoded frame byte for byte. The user reports Telegram delivery is verified. No new external message or physical camera trial was part of this change.
+
 ## Verification and next work
 
 On 6 December 2026, 53 serial tests passed in the working checkout, including 13 regional tests and four local dataset-preparation tests. A disposable copy of the existing station store migrated from schema version 2 to 3 with matching table counts and valid foreign keys. The real YOLOv8n ONNX model and ByteTrack processed a five-second local clip into one High incident and one masked photo accepted by the mock sender in private testing mode. Physical camera operation and real Telegram chat receipt are pending.

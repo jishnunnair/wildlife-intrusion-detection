@@ -7,6 +7,7 @@ from flask import abort, g, render_template, request
 
 import requests
 
+from .evidence import telegram_image
 from .store import DAY, audit, clock_time, database, now
 
 
@@ -196,6 +197,9 @@ def dispatch_next(app):
                    r.upload_id,json_extract(r.settings_json,'$.camera_kind') AS camera_kind,
                    u.duration_ms,e.object_key,e.expires_ms,(json_array_length(r.masks_json)>0 OR
                    (r.upload_id IS NOT NULL AND json_extract(r.settings_json,'$.diagram_evidence')=1)) AS masked,
+                   d.x1,d.y1,d.x2,d.y2,
+                   json_extract(r.settings_json,'$.photo_evidence') AS photo_evidence,
+                   json_extract(r.settings_json,'$.private_photo_reviewed') AS private_photo_reviewed,
                    e.state AS evidence_state,p.*,a.role,a.enabled AS active
             FROM delivery q JOIN incident i ON i.id=q.incident_id JOIN detection d ON d.id=i.detection_id
             JOIN run r ON r.id=d.run_id LEFT JOIN upload u ON u.id=r.upload_id
@@ -221,11 +225,9 @@ def dispatch_next(app):
         db.execute("UPDATE delivery SET status='leased',lease_until_ms=? WHERE id=?", (at + 60_000, did))
     caption = alert_caption(row)
     photo = None
-    if (app.config["DEMO"] or row["masked"]) and row["evidence_state"] == "ready" and row["expires_ms"] > at:
-        try:
-            photo = (home / "evidence" / row["object_key"]).read_bytes()
-        except OSError:
-            pass
+    if row["expires_ms"] and row["expires_ms"] > at:
+        photo = telegram_image(home, row, private_review=bool(recipient_id and row["upload_id"]),
+                               demo=app.config["DEMO"])
     if photo is None and not app.config["DEMO"]:
         detail = "Masked evidence unavailable" if row["masked"] else "Source privacy masks are required"
         with database(home) as db:

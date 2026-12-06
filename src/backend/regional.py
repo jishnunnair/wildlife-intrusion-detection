@@ -1,6 +1,7 @@
 """Regional message audiences and durable delivery for the laboratory station."""
 from datetime import datetime, timezone
 
+from .evidence import telegram_image
 from .store import clock_time, database, now, uid
 
 ALERT_AGE = 300_000
@@ -151,8 +152,12 @@ def dispatch_regional(app):
             return False
         row = db.execute(f"""
             SELECT q.id,q.subscriber_id,s.chat_id,m.caption,m.incident_id,
-                   e.state,e.object_key,e.expires_ms,src.upload_id,(json_array_length(src.masks_json)>0 OR
+                   det.raw_label,det.observed_ms,i.score,i.level,i.confirmed_offset_ms,
+                   e.state AS evidence_state,e.object_key,e.expires_ms,src.upload_id,(json_array_length(src.masks_json)>0 OR
                    (src.upload_id IS NOT NULL AND json_extract(src.settings_json,'$.diagram_evidence')=1)) AS masked,
+                   det.x1,det.y1,det.x2,det.y2,
+                   json_extract(src.settings_json,'$.photo_evidence') AS photo_evidence,
+                   json_extract(src.settings_json,'$.private_photo_reviewed') AS private_photo_reviewed,
                    ({ELIGIBLE}) AS eligible
             FROM regional_delivery q JOIN regional_message m ON m.id=q.message_id
             JOIN subscriber s ON s.id=q.subscriber_id
@@ -174,11 +179,8 @@ def dispatch_regional(app):
             return True
         photo = None
         if row["incident_id"] is not None:
-            if row["masked"] and row["state"] == "ready" and row["expires_ms"] > at:
-                try:
-                    photo = (home / "evidence" / row["object_key"]).read_bytes()
-                except OSError:
-                    pass
+            if row["expires_ms"] and row["expires_ms"] > at:
+                photo = telegram_image(home, row, private_review=bool(test_only and row["upload_id"]))
             if not photo:
                 source = "Recording" if row["upload_id"] else "Camera"
                 detail = "Masked evidence unavailable" if row["masked"] else f"{source} privacy masks are required"

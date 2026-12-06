@@ -58,7 +58,7 @@ class RegionalBot:
             try:
                 if not setup:
                     self.call("setMyCommands", commands=[
-                        {"command": "start", "description": "Open the wildlife alert menu"},
+                        {"command": "start", "description": "Open the WildGuard AI menu"},
                         {"command": "help", "description": "Get help with regions and alerts"},
                     ])
                     self.call("setChatMenuButton", menu_button={"type": "commands"})
@@ -145,6 +145,7 @@ class RegionalBot:
                     raise
         if reply:
             body, buttons = reply
+            body = "WildGuard AI · " + body
             markup = {"inline_keyboard": [
                 [{"text": title, "callback_data": action}] for title, action in buttons
             ]}

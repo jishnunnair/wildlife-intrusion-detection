@@ -4,9 +4,9 @@ The first question on opening the console is “Does anything need my attention?
 
 ## Visual system and navigation
 
-Use a charcoal workspace (#10161B), slightly raised panels (#192229), high-contrast primary text (#EDF3F5) and muted metadata (#B0BDC4). Teal (#64D9BC) marks selected controls and healthy connections. Reserve coral (#FF827C) for Critical, amber (#F4BA69) for High and blue (#8DBBFF) for review. Pair color with a text label and icon. Use Inter or the system sans-serif for controls and tabular numerals for scores, offsets and time. Use a 12-column desktop grid, 8 px spacing increments, at least 44 px touch targets and clearly visible focus outlines. Keep buttons with their affected object.
+The implemented WildGuard AI console uses forest green (#0B1F17), green surfaces (#1F3D32), a #4CAF7A accent and #F5F7F6 text. The application bundles the supplied deer artwork, W-leaf favicon and Poppins Regular and Bold. Text accompanies severity colors. The desktop sidebar collapses to icons, and the mobile header opens the same role-aware navigation.
 
-Persistent desktop rail in task order: Overview, Live Monitoring, Alert Center, Detection History, Analytics, Cameras, Settings. Header shows site name, site timezone, account menu and data freshness. On narrow screens use a menu button, page title and immediate action. A deep link restores the selected incident or run after sign-in. Preserve filters when returning from detail. Keep a visible distinction between Live webcam, Uploaded video and Evaluation. Evaluation data is excluded from operational totals by default.
+The station overview at `/dashboard` reads encounter counts, seven days of detection activity in IST, incident severity and recent cases from SQLite. The health panel reads database, detector, live-monitor and polling state. Admins see regional counts and delivery outcomes. Camera setup, connection testing and regional assignment share the Cameras page. The sections below describe the broader academic design, including proposed filters, review and analytics workflows.
 
 ## 1 · Overview
 
@@ -133,7 +133,7 @@ An existing site preset is the first choice. When none exists, an admin builds t
 
 ## Regional administration
 
-The implemented lab extension adds an administrator-only console at `/admin`. It provides district and region management, camera assignment, user management, live monitoring links, detection and alert history, broadcast previews and settings. The existing live console owns camera configuration, connection tests, preview and start/stop controls. See the [regional administration guide](regional-alerts.md).
+The implemented lab extension adds an administrator-only console at `/admin`. It provides district and region management, camera assignment, user management, live monitoring links, detection and alert history, broadcast previews and settings. Camera Management owns configuration, connection tests and region assignment. Live Monitoring owns the preview and start/stop controls. See the [regional administration guide](regional-alerts.md).
 
 ## Review checklist for the design
 

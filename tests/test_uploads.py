@@ -117,6 +117,30 @@ class UploadWorkflow(unittest.TestCase):
         self.assertEqual(self.app.test_client().get(evidence).status_code, 401)
         self.assertEqual(self.app.test_client().get(video).status_code, 303)
 
+    def test_dashboard_counts_one_encounter_and_links_its_private_delivery(self):
+        from flask import template_rendered
+
+        _, incident = self.positive()
+        self.assertTrue(dispatch_next(self.app))
+        contexts = []
+        def capture(sender, template, context, **extra):
+            contexts.append(context)
+
+        with template_rendered.connected_to(capture, self.app):
+            page = self.client.get("/dashboard")
+        self.assertEqual(page.status_code, 200)
+        context = contexts[0]
+        self.assertEqual(dict(context["totals"]), dict(detections=1, incidents=1, cameras=0, uploads=1))
+        self.assertEqual([count for _, count in context["days"]], [0, 0, 0, 0, 0, 0, 1])
+        self.assertEqual(context["levels"], {"high": 1})
+        self.assertIn(("/incidents/" + incident).encode(), page.data)
+        self.assertIsNone(context["regional"])
+        self.assertEqual(self.client.get("/admin/alerts").status_code, 403)
+        self.login("admin")
+        history = self.client.get("/admin/alerts")
+        self.assertIn(b"Simulated acceptance", history.data)
+        self.assertIn(("/incidents/" + incident).encode(), history.data)
+
     def test_negative_through_html_and_invalid_operator_feedback(self):
         upload_page = self.client.get("/")
         self.assertIn(b'action="/uploads" enctype="multipart/form-data"', upload_page.data)

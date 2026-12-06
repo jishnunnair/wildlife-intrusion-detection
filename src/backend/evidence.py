@@ -3,6 +3,7 @@
 import cv2
 import numpy as np
 
+from .overlay import draw_label
 from .store import ist_time, clock_time
 
 
@@ -25,7 +26,7 @@ def annotate_evidence(image, box, name, score, level, pts, observed):
     instant = (clock_time(pts) if observed is None else
                ist_time(observed, "%H:%M:%S %Z"))
     label = f"{name}  {score:.0%}  {level.upper()}  {instant}"
-    cv2.putText(image, label, (16, h - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.53, (230, 245, 235), 1, cv2.LINE_AA)
+    draw_label(image, label, 16, h - 10, (230, 245, 235), scale=0.53)
 
 
 def telegram_image(home, row, *, private_review=False, demo=False):

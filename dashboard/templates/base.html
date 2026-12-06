@@ -1,26 +1,62 @@
+{% from 'icons.html' import icon %}
+{% macro link(label, symbol, endpoint, area=none, active=false) -%}
+<a class="nav-item" href="{{ url_for(endpoint, section=area) if area else url_for(endpoint) }}" aria-label="{{ label }}" title="{{ label }}" {% if active or (area and section == area) or (not area and request.endpoint == endpoint) %}aria-current="page"{% endif %}>{{ icon(symbol) }}<span>{{ label }}</span></a>
+{%- endmacro %}
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Operator console{% endblock %} · Wildlife Intrusion Detection</title>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0B1F17">
+  <title>{% block title %}Station console{% endblock %} · WildGuard AI</title>
+  <link rel="icon" href="{{ url_for('static', filename='brand/favicon.webp') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
   {% block head %}{% endblock %}
 </head>
-<body>
-  <a class="skip" href="#content">Skip to content</a>
-  <header>
-    <div class="bar">
-      <a class="brand" href="{{ url_for('index') }}"><span class="mark" aria-hidden="true"><i></i></span>Wildlife Intrusion Detection</a>
-      {% if g.user and not config.OPEN_DEMO %}
-        <div class="account">{% if g.user.role == 'admin' %}
-          <a href="{{ url_for('regional_admin') }}">Regional admin</a>{% endif %}
-          {% if config.get('REAL_MODEL') and g.user.role == 'admin' %}
-          <a href="{{ url_for('telegram_settings') }}">Telegram settings</a>{% endif %}<span>{{ g.user.username }} <small>{{ g.user.role }}</small></span>
-          <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="quiet">Sign out</button></form>
-        </div>
+<body class="{{ 'console' if g.user else 'guest' }}">
+<a class="skip" href="#content">Skip to content</a>
+{% if g.user %}
+  <aside class="sidebar" aria-label="Station navigation">
+    <a class="brand" href="{{ url_for('dashboard') }}" aria-label="WildGuard AI dashboard">
+      <img src="{{ url_for('static',filename='brand/deer.webp') }}" width="42" height="42" alt="">
+      <span>WildGuard <b>AI</b></span>
+    </a>
+    <nav id="station-nav" aria-label="Main navigation">
+      <h2>Workspace</h2>
+      {{ link('Dashboard','dashboard','dashboard',active=request.endpoint == 'regional_admin' and request.path == '/admin') }}
+      {% if config.REAL_MODEL %}{{ link('Live monitoring','camera','live_page',active=request.path == '/admin/live') }}
+      {% elif g.user.role == 'admin' %}{{ link('Live monitoring','camera','regional_admin','live') }}{% endif %}
+      {{ link('Video analysis','upload','index',active=request.endpoint in ['upload','job']) }}
+      {% if g.user.role == 'admin' %}
+        {{ link('Detection history','history','regional_admin','detections') }}
+        {{ link('Alert history','alert','regional_admin','alerts') }}
+        <h2>Administration</h2>
+        {{ link('Districts','district','regional_admin','districts') }}
+        {{ link('Regions','region','regional_admin','regions') }}
+        {{ link('Cameras','devices','regional_admin','cameras') }}
+        {{ link('Users','users','regional_admin','users') }}
+        <h2>Communications</h2>
+        {% if config.REAL_MODEL %}{{ link('Telegram settings','telegram','telegram_settings') }}{% endif %}
+        {{ link('Broadcast centre','broadcast','regional_admin','broadcasts') }}
+        {{ link('System settings','settings','regional_admin','settings') }}
+      {% endif %}
+    </nav>
+    <div class="identity">
+      <span class="avatar" aria-hidden="true">{{ g.user.username[:1]|upper }}</span>
+      <span class="identity-name"><strong>{{ g.user.username }}</strong><small>{{ g.user.role|capitalize }}</small></span>
+      {% if not config.OPEN_DEMO %}
+      <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}">
+        <button class="icon-button" aria-label="Sign out" title="Sign out">{{ icon('logout') }}</button></form>
       {% endif %}
     </div>
+  </aside>
+  <header class="topbar">
+    <button class="icon-button" id="nav-toggle" aria-label="Toggle navigation" aria-controls="station-nav" aria-expanded="true" hidden>{{ icon('menu') }}</button>
+    <span class="system-name">Wildlife Intrusion Detection System</span>
+    <a class="mobile-brand" href="{{ url_for('dashboard') }}"><img src="{{ url_for('static',filename='brand/deer.webp') }}" alt="" width="32" height="32">WildGuard <b>AI</b></a>
+    <span class="profile-label"><i></i>{{ 'Synthetic demo' if demo_mode else 'Local station' }}</span>
   </header>
-  <main id="content">{% block content %}{% endblock %}</main>
-</body></html>
+  <script src="{{ url_for('static',filename='navigation.js') }}" defer></script>
+{% endif %}
+<main id="content">{% block content %}{% endblock %}</main>
+</body>
+</html>

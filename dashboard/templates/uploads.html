@@ -1,7 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}Uploaded videos{% endblock %}
 {% block content %}
-{% if config.get('REAL_MODEL') %}<nav><a href="{{ url_for('live_page') }}">Live monitoring</a></nav>{% endif %}
 <div class="pagehead"><div><p class="eyebrow">Local station / Monitoring</p><h1>Uploaded videos</h1></div>
 <span class="pill">{{ 'Demo mode' if demo_mode else ('AI Model Active' if config.get('REAL_MODEL') else 'Model unavailable') }}</span></div>
 <div class="columns">
@@ -9,7 +8,7 @@
   <h2>Analyze a recording</h2>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   {% if g.user.role in ('operator','admin') and (demo_mode or config.get('REAL_MODEL')) %}
-  <form method="post" action="{{ url_for('upload') }}" enctype="multipart/form-data">
+  <form method="post" action="{{ url_for('upload') }}" enctype="multipart/form-data" id="analysis-form">
     <input type="hidden" name="csrf" value="{{ session.csrf }}">
     <input type="hidden" name="request_key" value="{{ key }}">
     <div class="filebox"><label for="file">Video file</label><input type="file" name="file" id="file" accept=".mp4,video/mp4" aria-describedby="limits" required>
@@ -35,7 +34,7 @@
     <label><input type="checkbox" name="private_photo_reviewed" value="1"> I reviewed this whole recording and approve sharing its incident photo in the private Telegram test.</label>
     {% endif %}
     <details id="mask-editor">
-      <summary>Optional privacy masks</summary>
+      <summary>Recording preview and privacy masks</summary>
       <p>The station saves the confirmed frame. Telegram uses a diagram unless the photo is approved for private testing or you review a masked recording.</p>
       <p>To share a masked image, review the recording and drag rectangles over private areas. The same rectangles cover every frame.</p>
       <div id="mask-preview" hidden>
@@ -55,6 +54,7 @@
     <script src="{{ url_for('static', filename='upload-region.js') }}" defer></script>
     {% endif %}
     <button class="primary">{{ 'Analyze & notify' if demo_mode else 'Analyze Video' }}</button>
+    <p id="admission-status" class="muted" role="status" hidden>Validating the recording. Keep this page open.</p>
   </form>
   {% elif not demo_mode and not config.get('REAL_MODEL') %}<p>Inference is unavailable. A validated model and class map are required.</p>
   {% else %}<p>Viewer access allows you to inspect completed jobs and evidence. Uploads require an operator account.</p>{% endif %}

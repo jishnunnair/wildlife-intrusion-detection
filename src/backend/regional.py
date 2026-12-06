@@ -101,7 +101,7 @@ def enqueue_incident(db, run, incident, created, observed, rule, score, *,
         f"{' '.join(rule['name'].split())[:100]} · Confidence {score:.1%}\n"
         f"{region['district_name']} / {region['name']}\n"
         f"{timing}\n{guidance}\n"
-        f"Incident {incident} · Laboratory prototype"
+        f"Incident {incident} · WildGuard AI laboratory prototype"
     )
     message_id = uid()
     inserted = db.execute("""

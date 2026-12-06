@@ -66,6 +66,7 @@ function updateMasks() {
 document.querySelector("#file").addEventListener("change", event => {
     const approval = document.querySelector("[name=private_photo_reviewed]");
     if (approval) approval.checked = false;
+    if (event.target.files.length) document.querySelector("#mask-editor").open = true;
     preview.hidden = true;
     feedback.textContent = event.target.files.length ? "Loading recording..." : "Select a video to review its privacy masks.";
     seek.value = 0;

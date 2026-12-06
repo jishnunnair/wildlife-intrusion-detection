@@ -301,7 +301,7 @@ class RegionalTests(unittest.TestCase):
         with patch.object(self.sender, "send", return_value=("accepted", 7, "Accepted", 200, None)) as send:
             self.assertTrue(dispatch_regional(self.app))
             self.assertFalse(dispatch_regional(self.app))
-        send.assert_called_once_with(101, "DEMO · Wildlife alert network\nTraining exercise.", None, 1)
+        send.assert_called_once_with(101, "DEMO · WildGuard AI regional broadcast\nTraining exercise.", None, 1)
         result = self.post(admin, "/admin/broadcasts", action="preview", audience="all", message="Lab update.")
         self.assertIn(b"4 eligible registered users", admin.get(result.location).data)
 

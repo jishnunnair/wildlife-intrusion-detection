@@ -17,6 +17,7 @@ from src.backend.capture import CameraReader, capture_frames
 from src.backend.live import camera_reference, camera_source
 from src.backend.media import Problem
 from src.backend.notifications import TelegramSender, dispatch_next
+from src.backend.overlay import draw_label
 from src.backend.store import create_account, database, initialize, ist_time, now
 from src.station.model import Animal
 
@@ -77,6 +78,21 @@ class WindowsCaptureTests(unittest.TestCase):
         device.open.assert_called_once_with(0, bindings.CAP_DSHOW)
         device.set.assert_not_called()
         device.release.assert_called_once()
+
+
+class LabelLayoutTests(unittest.TestCase):
+    def test_long_labels_fit_landscape_portrait_and_small_frames(self):
+        label = "GREATER ONE-HORNED RHINOCEROS 99% | ID: 123/456 | CRITICAL"
+        for height, width in ((360, 640), (640, 180), (32, 48)):
+            image = np.zeros((height, width, 3), dtype=np.uint8)
+            for baseline in (-8, height + 8):
+                with self.subTest(size=(width, height), baseline=baseline), patch("cv2.putText") as draw:
+                    draw_label(image, label, width - 1, baseline, (255, 255, 255))
+                    _, text, (x, y), font, scale, _, thickness, _ = draw.call_args.args
+                    (length, ascent), descent = cv2.getTextSize(text, font, scale, thickness)
+                    self.assertGreaterEqual(min(x, y - ascent), 0)
+                    self.assertLess(x + length, width)
+                    self.assertLess(y + descent, height)
 
 
 class CameraTests(unittest.TestCase):

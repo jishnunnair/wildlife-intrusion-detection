@@ -11,6 +11,6 @@
 {% if job.state in ('queued','running') %}<p role="status">This page refreshes while the video is processing.</p>{% endif %}
 {% if job.failure_code %}<p class="error" role="alert">{{ job.failure_code }}</p>{% endif %}</section>
 <section class="history"><h2>Incidents <span class="count">{{ incidents|length }}</span></h2>
-{% for item in incidents %}<a class="row case" href="{{ url_for('incident',incident_id=item.id) }}"><span><strong>{{ item.raw_label }}</strong><small>Clip time {{ item.confirmed_offset_ms|cliptime }}</small></span><span class="severity">{{ item.level|upper }}</span><span>Open incident</span></a>
+{% for item in incidents %}<a class="row case" href="{{ url_for('incident',incident_id=item.id) }}"><span><strong>{{ item.raw_label }}</strong><small>Clip time {{ item.confirmed_offset_ms|cliptime }}</small></span><span class="severity {{ item.level }}">{{ item.level|upper }}</span><span>Open incident</span></a>
 {% else %}<div class="empty">{{ 'Completed with zero qualifying incidents. No notifications were created.' if job.state=='completed' else 'No incidents recorded yet.' }}</div>{% endfor %}</section>
 {% endblock %}

@@ -1,6 +1,12 @@
-# Multi-Model Smart Animal Detection System for Surveillance
+# WildGuard AI — Wildlife Intrusion Detection System
 
 The local station can analyze uploaded videos and monitor a webcam or RTSP camera with a local YOLOv8 ONNX export, ByteTrack and a laboratory threat policy. The password-free synthetic demo remains available for exercising the upload, evidence and simulated Telegram flow without a model. The offline intake checker audits private datasets.
+
+## Station console
+
+Named accounts open the [dashboard](http://127.0.0.1:5000/dashboard) after sign-in. It shows counts from the current SQLite store, seven days of detections by analysis date in IST, incident severity, recent evidence and current system health. Each detection is a retained track encounter. Enabled cameras count configured sources, including idle devices.
+
+Use the sidebar to switch between live monitoring and video analysis. Administrators can also open detection and alert history, manage districts, regions, cameras and registered Telegram users, preview broadcasts and configure delivery. Alert History includes private and regional outcomes. The navigation button collapses the desktop sidebar and opens the mobile menu. The supplied logo, app icon and Poppins fonts load from the local server. Inference and console use work offline with the station dependencies installed. External Telegram delivery requires connectivity.
 
 ## Run on Windows
 
@@ -27,9 +33,9 @@ Use the existing station Python environment with OpenCV and Supervision. On the 
 .\.venv\Scripts\python.exe -m src.backend --model outputs/runs/wildlife62-export/model.json --policy models/threat-policy-lab.json
 ```
 
-1. Open [Live monitoring](http://127.0.0.1:5000/live) and sign in. An administrator can add a webcam using its local device index, usually `0`. For an IP camera, choose **RTSP / IP camera** and enter a reference such as `WILDLIFE_RTSP_GATE`. Set that environment variable privately on the host before launching the station. Its value is the camera's `rtsp://` or `rtsps://` URL. The database stores the reference name.
+1. Open [Live monitoring](http://127.0.0.1:5000/live) and sign in. In **Cameras**, an administrator can add a webcam using its local device index, usually `0`. For an IP camera, choose **RTSP / IP camera** and enter a reference such as `WILDLIFE_RTSP_GATE`. Set that environment variable privately on the host before launching the station. Its value is the camera's `rtsp://` or `rtsps://` URL. The database stores the reference name.
 2. For full-frame monitoring, leave **Zone** blank. Otherwise enter a normalized polygon such as `[[0.1,0.1],[0.9,0.1],[0.9,0.9],[0.1,0.9]]`. Enter privacy masks as a JSON list of polygons. Use **Test connection** while monitoring is idle to verify a frame can be read.
-3. As an operator or administrator, select an enabled source and click **Start camera**. The preview shows species, detector confidence, ByteTrack IDs, threat levels and IST. Live boxes appear at 65% confidence and above. Tracking and encounter confirmation still use the configured model and policy thresholds. The station keeps the latest frame in memory and retries failed connections with backoff capped at 30 seconds. It creates a fresh tracker and vote window after each disconnect. Click **Stop camera** before changing a camera configuration.
+3. In **Live monitoring**, select an enabled source with an operator or administrator account and click **Start camera**. The preview shows species, detector confidence, ByteTrack IDs, threat levels and IST. Live boxes appear at 65% confidence and above. Tracking and encounter confirmation still use the configured model and policy thresholds. The station keeps the latest frame in memory and retries failed connections with backoff capped at 30 seconds. It creates a fresh tracker and vote window after each disconnect. Click **Stop camera** before changing a camera configuration.
 4. Refresh **Recent camera detections** for tracks confirmed in six of ten sampling slots. Low detections stay in history. Medium, High and Critical detections link to an incident and a privacy-filtered image. External delivery is disabled by default. See [station Telegram setup](docs/telegram.md#station-setup) for the private-chat opt-in.
 
 The same ONNX loader accepts YOLOv8n and compatible YOLOv8s detection exports. Point `--model` to the new manifest once the export is ready, keeping the declared class order and input dimensions consistent with the model and using a compatible lab policy. The live path uses OpenCV CPU inference. Real model and policy assets stay local.
@@ -60,7 +66,7 @@ Read the console summary and the private `outputs/intake/report.json` for per-fi
 
 ## Try the upload workflow
 
-1. In **Uploaded videos**, download **Positive MP4**. Select that file under **Video file** and click **Analyze & notify**. The status page refreshes until the job completes.
+1. In **Video analysis**, download **Positive MP4**. Select that file under **Video file** and click **Analyze & notify**. The status page refreshes until the job completes.
 2. Choose **Open incident**. The positive fixture confirms one track at **00:01.400** in a three-second clip. Inspect the annotated JPEG, play the privacy-filtered source from the same offset, and match the case ID to the **Telegram notification** panel. **Simulated acceptance** means the local sender handled the photo and caption.
 3. Repeat with **Negative MP4**. The job completes with zero incidents and zero notification intents.
 4. Try uploading a text file renamed to `.mp4`. The form explains which format to choose. An invalid submission creates no job.

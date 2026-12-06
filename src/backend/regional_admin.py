@@ -3,6 +3,7 @@ import sqlite3
 
 from flask import abort, g, redirect, render_template, request, url_for
 
+from .dashboard import dashboard
 from .media import Problem
 from .regional import (ACTIVE_REGIONS, BROADCAST_AGE, ELIGIBLE, PREVIEW_AGE, add_audience,
                        cancel_ineligible)
@@ -30,7 +31,7 @@ REGIONS = """
     FROM region r JOIN district d ON d.id=r.district_id ORDER BY d.name,r.name,r.id
 """
 CAMERAS = """
-    SELECT c.id,c.name,c.enabled,c.kind,c.last_frame_ms,r.id AS region_id,r.name AS region_name,
+    SELECT c.*,r.id AS region_id,r.name AS region_name,
            d.name AS district_name,json_array_length(c.masks_json)>0 AS masked
     FROM camera c LEFT JOIN camera_region cr ON c.id=cr.camera_id
     LEFT JOIN region r ON r.id=cr.region_id LEFT JOIN district d ON d.id=r.district_id ORDER BY c.name,c.id
@@ -139,7 +140,7 @@ def make_preview(db):
     at = now()
     target = uid()
     db.execute("INSERT INTO regional_message(id,author_id,caption,created_ms,expires_ms) VALUES(?,?,?,?,?)",
-               (target, g.user["id"], "DEMO · Wildlife alert network\n" + body, at, at + PREVIEW_AGE))
+               (target, g.user["id"], "DEMO · WildGuard AI regional broadcast\n" + body, at, at + PREVIEW_AGE))
     db.executemany("INSERT INTO regional_target VALUES(?,?)", [(target, region) for region in sorted(targets)])
     add_audience(db, target, at)
     return target
@@ -171,22 +172,14 @@ def install_admin(app):
             abort(403)
         if section not in PAGES:
             abort(404)
+        if section == "overview":
+            return dashboard()
+        if section == "live" and app.config.get("REAL_MODEL"):
+            return app.view_functions["live_page"]()
         page = min(100_000, max(1, request.args.get("page", 1, type=int)))
         offset = (page - 1) * PAGE_SIZE
         context = {}
         with database(home) as db:
-            if section == "overview":
-                context["totals"] = db.execute("""
-                    SELECT (SELECT count(*) FROM district WHERE active=1) AS districts,
-                           (SELECT count(*) FROM region r JOIN district d ON d.id=r.district_id
-                            WHERE r.active=1 AND d.active=1) AS regions,
-                           (SELECT count(*) FROM camera_region) AS cameras,
-                           (SELECT count(*) FROM subscriber) AS subscribers
-                """).fetchone()
-                context["outcomes"] = db.execute("""
-                    SELECT q.status,count(*) AS total FROM regional_delivery q JOIN regional_message m ON m.id=q.message_id
-                    WHERE m.confirmed_ms IS NOT NULL GROUP BY q.status ORDER BY q.status
-                """).fetchall()
             if section in ("districts", "regions"):
                 context["districts"] = db.execute("SELECT * FROM district ORDER BY name,id").fetchall()
             if section in ("regions", "cameras", "broadcasts"):
@@ -213,11 +206,16 @@ def install_admin(app):
                 """, (PAGE_SIZE + 1, offset)).fetchall()
             if section == "alerts":
                 context["rows"] = db.execute("""
-                    SELECT q.id,q.subscriber_id,coalesce(q.status,'No eligible recipients') AS status,
+                    SELECT q.id AS delivery_id,q.subscriber_id,coalesce(q.status,'No eligible recipients') AS status,
                            q.detail,q.telegram_message_id,q.due_ms,m.incident_id,m.id AS message_id,
                            m.confirmed_ms,(SELECT count(*) FROM regional_attempt a WHERE a.delivery_id=q.id) AS attempts
                     FROM regional_message m LEFT JOIN regional_delivery q ON m.id=q.message_id
-                    WHERE m.confirmed_ms IS NOT NULL ORDER BY m.confirmed_ms DESC,q.id DESC LIMIT ? OFFSET ?
+                    WHERE m.confirmed_ms IS NOT NULL
+                    UNION ALL
+                    SELECT q.id,'Private chat',q.status,q.detail,q.telegram_message_id,q.next_attempt_ms,
+                           q.incident_id,NULL,i.created_ms,(SELECT count(*) FROM attempt a WHERE a.delivery_id=q.id)
+                    FROM delivery q JOIN incident i ON i.id=q.incident_id
+                    ORDER BY confirmed_ms DESC,delivery_id DESC,message_id DESC LIMIT ? OFFSET ?
                 """, (PAGE_SIZE + 1, offset)).fetchall()
             if section == "settings":
                 context["settings"] = db.execute("SELECT alerts,broadcasts FROM regional_settings WHERE id=1").fetchone()

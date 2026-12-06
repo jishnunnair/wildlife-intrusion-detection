@@ -5,10 +5,10 @@ if (video && canvas) {
     const ctx = canvas.getContext("2d");
 
     const colors = {
-        critical: "#ff3030",
-        high: "#ff8c00",
-        medium: "#eab308",
-        low: "#22c55e",
+        critical: "#de7c73",
+        high: "#e3ae56",
+        medium: "#d8cb85",
+        low: "#4caf7a",
         unclassified: "#aaaaaa"
     };
 
@@ -50,14 +50,16 @@ if (video && canvas) {
                 const label = `${animal.species.toUpperCase()} ${Math.round(animal.score * 100)}% | ID: ${animal.track ?? "-"} | ${animal.level.toUpperCase()}`;
 
                 ctx.font = "bold 16px Arial";
-                const width = ctx.measureText(label).width + 12;
-                const labelY = Math.max(0, y - 24);
+                const width = Math.min(canvas.width, ctx.measureText(label).width + 12);
+                const labelX = Math.max(0, Math.min(x, canvas.width - width));
+                const height = Math.min(24, canvas.height);
+                const labelY = Math.max(0, Math.min(y - height, canvas.height - height));
 
                 ctx.fillStyle = color;
-                ctx.fillRect(x, labelY, width, 24);
+                ctx.fillRect(labelX, labelY, width, height);
 
                 ctx.fillStyle = "#000000";
-                ctx.fillText(label, x + 6, labelY + 17);
+                ctx.fillText(label, labelX + 6, labelY + Math.min(17, height - 3), Math.max(1, width - 12));
             }
         }
 

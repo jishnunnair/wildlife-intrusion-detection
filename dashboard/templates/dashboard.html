@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="pagehead"><div><p class="eyebrow">Station dashboard</p><h1>Monitoring overview</h1></div>
+<a class="action" href="{{ url_for('live_page') if config.REAL_MODEL else url_for('index') }}">{{ icon('camera' if config.REAL_MODEL else 'upload') }}{{ 'Live monitoring' if config.REAL_MODEL else 'Analyze a recording' }}</a></div>
+<div class="metrics">
+  {% for key,title,symbol in [('detections','Total detections','activity'),('incidents','Confirmed incidents','alert'),('cameras','Enabled cameras','camera'),('uploads','Uploaded videos','upload')] %}
+    <div class="metric"><span class="metric-icon">{{ icon(symbol) }}</span><strong>{{ totals[key] }}</strong><span>{{ title }}</span></div>
+  {% endfor %}
+</div>
+<div class="dashboard-grid">
+  <section class="panel activity-panel">
+    <div class="section-head"><h2>Detection activity</h2><small>Last 7 days · IST</small></div>
+    {% set peak = [days|map(attribute=1)|max, 1]|max %}
+    <div class="chart" role="list" aria-label="Confirmed detections per day">
+      {% for date,n in days %}<div role="listitem"><span>{{ n }}</span>
+        <svg viewBox="0 0 48 100" preserveAspectRatio="none" aria-hidden="true"><rect x="5" y="{{ 100 - 100*n/peak }}" width="38" height="{{ 100*n/peak }}" rx="2"/></svg>
+        <small>{{ date }}</small></div>{% endfor %}
+    </div>
+    {% if not days|sum(attribute=1) %}<small class="chart-note">No detections recorded in this period.</small>{% endif %}
+  </section>
+  <section class="panel"><div class="section-head"><h2>Incident severity</h2><small>All time</small></div>
+    {% for level in ('critical','high','medium') %}
+    <div class="level-row"><span class="level-dot {{ level }}"></span>{{ level|capitalize }}<strong>{{ levels.get(level,0) }}</strong></div>
+    <progress class="{{ level }}" aria-label="{{ level }} incidents" value="{{ levels.get(level,0) }}" max="{{ totals.incidents or 1 }}"></progress>
+    {% endfor %}
+  </section>
+  <section class="panel">
+    <div class="section-head"><h2>Recent incidents</h2>{% if g.user.role == 'admin' %}<a href="{{ url_for('regional_admin',section='detections') }}">View history</a>{% endif %}</div>
+    {% for item in recent %}<a class="row incident-row" href="{{ url_for('incident',incident_id=item.id) }}">
+      <span><strong>{{ item.raw_label }}</strong><small>{{ item.source_name }} · {{ item.created_ms|isttime }}</small></span>
+      <span class="severity {{ item.level }}">{{ item.level|capitalize }}</span></a>
+    {% else %}<p class="empty">No confirmed incidents yet. Camera and recording incidents will appear here.</p>{% endfor %}
+  </section>
+  <section class="panel"><div class="section-head"><h2>System health</h2>{{ icon('activity') }}</div>
+    <dl class="health">
+      <div><dt>Station database</dt><dd>Connected</dd></div>
+      <div><dt>Detector</dt><dd>{{ 'Scripted demo' if demo_mode else ('Model loaded' if config.REAL_MODEL else 'Unavailable') }}</dd></div>
+      <div><dt>Live camera</dt><dd>{{ camera_state|capitalize if camera_state else 'Unavailable' }}</dd></div>
+      <div><dt>Regional polling</dt><dd>{{ polling or 'Inactive' }}</dd></div>
+    </dl><small>Checked {{ updated }}</small>
+  </section>
+</div>
+{% if regional %}<section class="panel region-summary"><div class="section-head"><h2>Regional network</h2><a href="{{ url_for('regional_admin', section='settings') }}">Settings</a></div>
+<dl class="facts">{% for key,title in [('districts','Active districts'),('regions','Active regions'),('cameras','Assigned cameras'),('subscribers','Registered users')] %}<div><dt>{{ title }}</dt><dd>{{ regional[key] }}</dd></div>{% endfor %}</dl>
+<details><summary>Regional delivery outcomes</summary>{% for row in outcomes %}<p>{{ row.status|capitalize }} · {{ row.total }}</p>{% else %}<p>No confirmed regional deliveries yet.</p>{% endfor %}</details></section>{% endif %}
+{% endblock %}

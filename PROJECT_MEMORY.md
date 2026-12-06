@@ -66,6 +66,14 @@ The live preview draws boxes from 65% confidence. Inference, tracking and policy
 
 All 58 tests passed in the working checkout, including the four local preparation tests. Synthetic live detections at 64% and 65% both confirmed while only the latter displayed a box. The regional private-test sender received the exact approved live JPEG. Headless Chrome passed the upload smoke test and a separate station check for mask alignment, drawing, clearing, playback, seeking, idle and reconnect states, and IST. Telegram traffic was mocked for this regression.
 
+## WildGuard AI console, 7 December 2026
+
+The user approved the supplied forest identity and an offline redesign of the existing Flask application. Named sign-in opens `/dashboard`; the synthetic simulator still opens its upload form at `/`. The shared sidebar follows existing roles. The dashboard reads SQLite and current monitor/poller state, camera configuration and region assignment share one page, and alert history covers both delivery paths. New Telegram menus, alerts and broadcasts carry the WildGuard AI name. Video labels fit the frame in live preview, saved evidence and browser playback.
+
+Chrome exercised every station page with a disposable fixture and loopback-only browser requests at 1440, 390 and 360 px, including privacy-mask drawing, camera controls, broadcast preview, populated evidence, empty states and the error page. The separate upload smoke test exercised positive, negative and invalid recordings, simulated delivery and seek/playback. Physical cameras and external Telegram were outside this visual acceptance run.
+
+All 60 Python regressions passed in the working station checkout, including four local preparation tests and new checks for dashboard counts, alert-history access and label bounds. The real 62-class ONNX detector and ByteTrack completed a generated negative recording with zero incidents in a disposable database. The nine pre-existing modified or untracked training, packaging, station and preparation-test files matched their pre-integration hashes.
+
 ## Working preferences
 
 Read this file with AGENTS.md, SRS.md and README.md at task start. Preserve approved requirements, keep implementation and documentation aligned, and record meaningful changes here. GitHub main is the default source of truth. Verify then commit and push completed changes. Keep private data, secrets and temporary build files local. Read-only questions need no commit.

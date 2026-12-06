@@ -22,29 +22,9 @@
 {% endmacro %}
 {% block content %}
 <div class="regional-shell">
-  <aside class="regional-sidebar">
-    <div class="regional-name">Regional alerts</div>
-    <nav aria-label="Regional administration">
-      {% for key, title in pages.items() %}
-        <a href="{{ url_for('regional_admin', section=key) }}" {% if section == key %}aria-current="page"{% endif %}>{{ title }}</a>
-      {% endfor %}
-    </nav>
-  </aside>
   <section class="regional-content" aria-labelledby="regional-heading">
-    <h1 id="regional-heading">{{ pages[section] }}</h1>
-    {% if section == "overview" %}
-      <div class="regional-metrics">
-        {% for key, title in [('districts','Active districts'),('regions','Active regions'),('cameras','Assigned cameras'),('subscribers','Registered Users')] %}
-          <div class="regional-card"><span>{{ title }}</span><strong>{{ totals[key] }}</strong></div>
-        {% endfor %}
-      </div>
-      <div class="regional-card">
-        <h2>Delivery outcomes</h2>
-        {% for row in outcomes %}<p>{{ row.status|capitalize }} <strong>{{ row.total }}</strong></p>
-        {% else %}<p>No confirmed regional deliveries yet.</p>{% endfor %}
-        <a href="{{ url_for('regional_admin', section='alerts') }}">Open alert history →</a>
-      </div>
-    {% elif section in ['districts','regions'] %}
+    <p class="eyebrow">Station administration</p><h1 id="regional-heading">{{ pages[section] }}</h1>
+    {% if section in ['districts','regions'] %}
       {% set entries = districts if section == 'districts' else regions %}
       {% for entry in [none] + entries %}
         <form class="regional-card regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
@@ -66,8 +46,10 @@
         </form>
       {% endfor %}
     {% elif section in ['cameras','live'] %}
-      {% if config.get('REAL_MODEL') %}
-        <p><a href="{{ url_for('live_page') }}">{{ 'Open live preview and controls' if section == 'live' else 'Open camera configuration and connection tests' }} →</a></p>
+      {% from 'camera_form.html' import camera_form with context %}
+      {% if section == 'cameras' and config.get('REAL_MODEL') %}
+        {% if request.args.get('tested') %}<p role="status">Camera test received a frame.</p>{% endif %}
+        <details class="regional-card"><summary>Add camera</summary>{{ camera_form(none) }}</details>
       {% endif %}
       {% if section == 'live' %}<p>Monitor state <strong>{{ monitor_state|capitalize }}</strong></p>{% endif %}
       {% for camera in cameras %}
@@ -76,6 +58,7 @@
           <p>{{ camera.kind|upper }} · {{ camera_status(camera)|trim }}
             {% if camera.last_frame_ms %} · Last frame {{ camera.last_frame_ms|isttime }}{% endif %}</p>
           {% if section == 'cameras' %}
+            {% if config.get('REAL_MODEL') %}<details><summary>Configuration and connection test</summary>{{ camera_form(camera) }}</details>{% endif %}
             <p>{{ 'Privacy masks configured' if camera.masked else 'Unmasked photos require administrator approval for each private test run' }}</p>
             <form class="regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
               {{ csrf() }}<input type="hidden" name="id" value="{{ camera.id }}">
@@ -124,20 +107,20 @@
       {% if section == 'detections' %}
         <table aria-label="Detections"><thead><tr><th>Animal</th><th>Confidence</th><th>Threat</th><th>Source</th><th>IST</th><th>Evidence</th></tr></thead>
           <tbody>{% for row in rows[:page_size] %}
-            <tr><td>{{ row.raw_label }}</td><td>{{ '%.1f'|format(row.score * 100) }}%</td><td>{{ row.level|upper }}</td>
+            <tr><td>{{ row.raw_label }}</td><td>{{ '%.1f'|format(row.score * 100) }}%</td><td><span class="severity {{ row.level }}">{{ (row.level or "Unclassified")|upper }}</span></td>
             <td>{{ row.source_name }}</td><td>{{ (row.observed_ms or row.recorded_ms)|isttime }}</td>
             <td>{% if row.incident_id %}<a href="{{ url_for('incident', incident_id=row.incident_id) }}">Open incident</a>{% else %}—{% endif %}</td></tr>
           {% else %}<tr><td colspan="6">No detections recorded.</td></tr>{% endfor %}</tbody>
         </table>
       {% else %}
-        <table aria-label="Regional deliveries"><thead><tr><th>Incident / broadcast</th><th>Registered user</th><th>Outcome</th><th>Attempts</th><th>Telegram ID</th></tr></thead>
+        <table aria-label="Alert deliveries"><thead><tr><th>Incident / broadcast</th><th>Recipient</th><th>Outcome</th><th>Attempts</th><th>Telegram ID</th></tr></thead>
           <tbody>{% for row in rows[:page_size] %}
             <tr><td>{% if row.incident_id %}<a href="{{ url_for('incident', incident_id=row.incident_id) }}">{{ row.incident_id }}</a>
               {% else %}Broadcast <code>{{ row.message_id }}</code>{% endif %}<small>{{ row.confirmed_ms|isttime }}</small></td>
-            <td><code>{{ row.subscriber_id or '—' }}</code></td><td>{{ 'Telegram API accepted' if row.status == 'accepted' else row.status|capitalize }}{% if row.detail %}<small>{{ row.detail }}</small>{% endif %}
+            <td><code>{{ row.subscriber_id or '—' }}</code></td><td>{{ ('Simulated acceptance' if row.detail == 'Simulated locally' else 'Telegram API accepted') if row.status == 'accepted' else row.status|capitalize }}{% if row.detail %}<small>{{ row.detail }}</small>{% endif %}
             {% if row.status == 'retry' %}<small>Due {{ row.due_ms|isttime }}</small>{% endif %}</td>
             <td>{{ row.attempts }}</td><td>{{ row.telegram_message_id or '—' }}</td></tr>
-          {% else %}<tr><td colspan="5">No regional delivery records.</td></tr>{% endfor %}</tbody>
+          {% else %}<tr><td colspan="5">No alert deliveries recorded.</td></tr>{% endfor %}</tbody>
         </table>
       {% endif %}
       </div>

@@ -1,14 +1,18 @@
 {% extends 'base.html' %}
 {% block title %}Live monitoring{% endblock %}
 {% block content %}
-<nav><a href="{{ url_for('index') }}">Uploaded videos</a> / Live monitoring</nav>
-<div class="pagehead"><div><h1>Live monitoring</h1><p>Laboratory mode. Camera detections are recorded locally.</p></div></div>
+
+<div class="pagehead"><div><p class="eyebrow">Monitoring</p><h1>Live monitoring</h1><p>Laboratory mode. Camera detections are recorded locally.</p></div></div>
 {% set active = state in ('connecting', 'live', 'stale', 'reconnecting', 'stopping') %}
 <section class="panel" id="live-camera" data-status="{{ url_for('live_status') }}" data-preview="{{ url_for('live_preview') }}">
+  <div class="section-head"><h2>Camera preview</h2><small id="live-last"></small></div>
+  <div class="viewfinder">
+    <div class="preview-idle">{{ icon('camera') }}<span>Awaiting camera feed</span></div>
+    <img id="live-frame" alt="Latest privacy-filtered camera frame with tracked species" hidden>
+  </div>
   <p id="live-status" role="status">{{ state|capitalize }}</p>
-  <p id="live-last"></p>
-  <img id="live-frame" class="media" alt="Latest privacy-filtered camera frame with tracked species" hidden>
   {% if g.user.role in ('operator','admin') %}
+    {% if not cameras|selectattr("enabled")|list %}<p class="muted">No enabled cameras.{% if g.user.role == "admin" %} <a href="{{ url_for('regional_admin',section='cameras') }}">Configure a camera</a>{% endif %}</p>{% endif %}
     <form method="post" action="{{ url_for('live_start') }}" id="live-start"{% if active %} hidden{% endif %}>
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
       <label for="camera-select">Camera</label>
@@ -30,43 +34,13 @@
     </form>
   {% endif %}
 </section>
-{% if g.user.role == 'admin' %}
-<section class="panel">
-  <h2>Cameras</h2>
-  {% if request.args.get('tested') %}<p role="status">Camera test received a frame.</p>{% endif %}
-  {% macro camera_form(camera) %}
-    <form method="post" action="{{ url_for('live_camera_save', camera_id=camera.id if camera else None) }}">
-      <input type="hidden" name="csrf" value="{{ session.csrf }}">
-      {% if camera %}<input type="hidden" name="revision" value="{{ camera.revision }}">{% endif %}
-      <p><label>Name <input name="name" maxlength="80" value="{{ camera.name if camera else '' }}" required></label></p>
-      <p><label>Location <input name="location" maxlength="80" value="{{ camera.location if camera else '' }}" required></label></p>
-      <p><label>Source <select name="kind"><option value="usb">Webcam</option><option value="rtsp"{% if camera and camera.kind == 'rtsp' %} selected{% endif %}>RTSP / IP camera</option></select></label></p>
-      <p><label>Device index or RTSP environment variable <input name="reference" maxlength="64" value="{{ camera.locator_ref if camera else '0' }}" required></label></p>
-      <p><label>Zone (blank for full frame) <input name="zone" value="{{ camera.zone_json if camera else '' }}"></label></p>
-      <p><label>Privacy masks (normalized JSON polygons) <input name="masks" value="{{ camera.masks_json if camera else '' }}"></label></p>
-      <p><label><input type="checkbox" name="enabled" value="1"{% if not camera or camera.enabled %} checked{% endif %}> Enabled</label></p>
-      <button class="quiet">Save camera</button>
-    </form>
-    {% if camera and camera.enabled %}
-    <form method="post" action="{{ url_for('live_camera_test', camera_id=camera.id) }}">
-      <input type="hidden" name="csrf" value="{{ session.csrf }}">
-      <button class="quiet">Test connection</button>
-    </form>
-    {% endif %}
-  {% endmacro %}
-  {% for camera in cameras %}
-    <details><summary>{{ camera.name }} · {{ camera.location }}{% if not camera.enabled %} · Disabled{% endif %}</summary>{{ camera_form(camera) }}</details>
-  {% endfor %}
-  <details><summary>Add camera</summary>{{ camera_form(None) }}</details>
-</section>
-{% endif %}
 <section class="history">
   <h2>Recent camera detections</h2>
   <p><a href="{{ url_for('live_page') }}">Refresh history</a></p>
   {% for item in detections %}
   <div class="row">
     <span><strong>{{ item.raw_label }}</strong><small>{{ item.source_name }} · {{ item.source_location }} · {{ item.observed_ms|isttime }}</small></span>
-    <span>{{ '%.0f'|format(item.score*100) }}% · Track {{ item.track_key }} · {{ item.level|capitalize }}</span>
+    <span>{{ '%.0f'|format(item.score*100) }}% · Track {{ item.track_key }} · <span class="severity {{ item.level }}">{{ item.level|capitalize }}</span></span>
     {% if item.incident_id %}<a href="{{ url_for('incident', incident_id=item.incident_id) }}">Open incident</a>{% endif %}
   </div>
   {% else %}<p>No confirmed camera detections yet.</p>{% endfor %}

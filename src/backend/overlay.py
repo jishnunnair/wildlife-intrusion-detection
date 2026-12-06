@@ -1,12 +1,27 @@
 import cv2
 
 COLORS = {
-    "critical": (0, 0, 255),
-    "high": (0, 140, 255),
-    "medium": (0, 220, 255),
-    "low": (0, 200, 0),
+    "critical": (115, 124, 222),
+    "high": (86, 174, 227),
+    "medium": (133, 203, 216),
+    "low": (122, 175, 76),
     "unclassified": (180, 180, 180),
 }
+
+
+def draw_label(image, label, x, baseline_y, color, scale=0.55):
+    height, width = image.shape[:2]
+    if min(height, width) < 8:
+        return
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    (length, ascent), descent = cv2.getTextSize(label, font, scale, 1)
+    scale *= min(1.0, (width - 6) / max(1, length), (height - 6) / (ascent + descent))
+    (length, ascent), descent = cv2.getTextSize(label, font, scale, 1)
+    x = max(2, min(x, width - length - 3))
+    y = max(ascent + 2, min(baseline_y, height - descent - 3))
+    cv2.rectangle(image, (x - 2, y - ascent - 2), (x + length + 2, y + descent + 2), (18, 30, 23), -1)
+    cv2.putText(image, label, (x, y), font, scale, color, 1, cv2.LINE_AA)
+
 
 def annotate(frame, animals, levels, threshold=0.50, *, track_prefix=""):
     image = frame.copy()
@@ -30,10 +45,6 @@ def annotate(frame, animals, levels, threshold=0.50, *, track_prefix=""):
 
         cv2.rectangle(image, (x1, y1), (x2, y2), color, 2)
 
-        cv2.putText(
-            image, label, (x1, max(20, y1-8)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.55, color, 2, cv2.LINE_AA
-        )
+        draw_label(image, label, x1, y1 - 6, (235, 245, 239))
 
     return image

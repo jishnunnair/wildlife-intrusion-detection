@@ -117,7 +117,7 @@ def install_settings(app):
                     if telegram.commissioned_recipient(db):
                         abort(409)
                 status, mid, detail, code, delay = telegram.sender.send(
-                    telegram.chat_id, "Wildlife Intrusion Detection · Telegram setup test. "
+                    telegram.chat_id, "WildGuard AI · Telegram setup test. "
                     "This message contains no incident data.", None, 0
                 )
                 with database(home) as db:
@@ -166,7 +166,7 @@ def alert_caption(row):
         level += " · Verify now"
     return (f"{prefix}{level} · {kind}\n{single_line(row['raw_label'])} · Confidence {row['score']:.1%}\n"
             f"{single_line(row['source_name'])} · {single_line(row['source_location'])}\n{timing}\n"
-            f"Incident {row['incident_id']} · Open in the local console. Human review pending.")
+            f"Incident {row['incident_id']} · Open in WildGuard AI. Human review pending.")
 
 
 def dispatch_next(app):

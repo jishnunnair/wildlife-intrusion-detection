@@ -45,7 +45,8 @@ def install(app):
         if request.endpoint not in ("login", "static") and not g.user:
             if request.path.startswith("/api/"):
                 raise Problem("AUTH_REQUIRED", "Sign in to continue.", 401)
-            if request.method == "GET" and request.endpoint in ("incident", "job", "regional_admin"):
+            if request.method == "GET" and request.endpoint in (
+                    "incident", "job", "regional_admin", "live_page", "telegram_settings", "dashboard"):
                 session["return_to"] = request.path
             return redirect(url_for("login"), 303)
         if "csrf" not in session:
@@ -81,7 +82,7 @@ def install(app):
             token = secrets.token_urlsafe(32)
             if session.get("token"):
                 db.execute("UPDATE session SET revoked_ms=? WHERE token_hash=?", (at, token_hash(session["token"])))
-            target = session.get("return_to", url_for("index"))
+            target = session.get("return_to", url_for("dashboard"))
             session.clear()
             session.update(token=token, csrf=secrets.token_urlsafe(32), started=at)
             db.execute("INSERT INTO session VALUES(?,?,?,NULL)", (token_hash(token), user["id"], at + 1800_000))

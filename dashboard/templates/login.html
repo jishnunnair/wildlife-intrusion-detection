@@ -1,7 +1,9 @@
 {% extends 'base.html' %}
 {% block title %}Sign in{% endblock %}
 {% block content %}
-<section class="signin panel">
+<div class="login-layout">
+<img class="login-art" src="{{ url_for('static', filename='brand/station.webp') }}" alt="WildGuard AI — Wildlife Intrusion Detection System">
+<section class="signin">
   <p class="eyebrow">Local station</p><h1>Operator sign-in</h1>
   <p class="muted">Use the named account created on this computer.</p>
   <form method="post">
@@ -13,5 +15,5 @@
     <input id="password" type="password" name="password" required autocomplete="current-password" maxlength="256">
     <button class="primary">Sign in</button>
   </form>
-</section>
+</section></div>
 {% endblock %}

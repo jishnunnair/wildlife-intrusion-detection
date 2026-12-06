@@ -71,7 +71,7 @@ def install_live(app):
             if not enabled:
                 cancel_ineligible(db)
             audit(db, g.user["id"], "camera_saved", "camera", camera_id, "enabled" if enabled else "disabled")
-        return redirect(url_for("live_page"), 303)
+        return redirect(url_for("regional_admin", section="cameras"), 303)
 
     @app.post("/live/cameras/<camera_id>/test")
     def live_camera_test(camera_id):
@@ -81,7 +81,7 @@ def install_live(app):
         if camera is None:
             abort(404)
         monitor.check(camera)
-        return redirect(url_for("live_page", tested="1"), 303)
+        return redirect(url_for("regional_admin", section="cameras", tested="1"), 303)
 
     @app.post("/live/start")
     def live_start():

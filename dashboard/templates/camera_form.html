@@ -1,0 +1,20 @@
+{% macro camera_form(camera) %}
+    <form method="post" action="{{ url_for('live_camera_save', camera_id=camera.id if camera else None) }}">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      {% if camera %}<input type="hidden" name="revision" value="{{ camera.revision }}">{% endif %}
+      <p><label>Name <input name="name" maxlength="80" value="{{ camera.name if camera else '' }}" required></label></p>
+      <p><label>Location <input name="location" maxlength="80" value="{{ camera.location if camera else '' }}" required></label></p>
+      <p><label>Source <select name="kind"><option value="usb">Webcam</option><option value="rtsp"{% if camera and camera.kind == 'rtsp' %} selected{% endif %}>RTSP / IP camera</option></select></label></p>
+      <p><label>Device index or RTSP environment variable <input name="reference" maxlength="64" value="{{ camera.locator_ref if camera else '0' }}" required></label></p>
+      <p><label>Zone (blank for full frame) <input name="zone" value="{{ camera.zone_json if camera else '' }}"></label></p>
+      <p><label>Privacy masks (normalized JSON polygons) <input name="masks" value="{{ camera.masks_json if camera else '' }}"></label></p>
+      <p><label><input type="checkbox" name="enabled" value="1"{% if not camera or camera.enabled %} checked{% endif %}> Enabled</label></p>
+      <button class="quiet">Save camera</button>
+    </form>
+    {% if camera and camera.enabled %}
+    <form method="post" action="{{ url_for('live_camera_test', camera_id=camera.id) }}">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <button class="quiet">Test connection</button>
+    </form>
+    {% endif %}
+  {% endmacro %}

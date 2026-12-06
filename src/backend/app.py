@@ -9,6 +9,7 @@ from flask import (Flask, Request, abort, g, jsonify, redirect, render_template,
 from werkzeug.exceptions import HTTPException
 
 from . import auth, demo, media
+from .dashboard import dashboard
 from .notifications import LocalSender, StationTelegram, install_settings
 from .regional import ACTIVE_REGIONS
 from .regional_admin import install_admin
@@ -97,6 +98,7 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
                       REGIONAL_TEST_ONLY=regional_test_only,
                       POLICY_EXTERNAL_ALERTS=external_alerts)
     auth.install(app)
+    app.add_url_rule("/dashboard", view_func=dashboard)
     install_admin(app)
     if app.config.get("REAL_MODEL"):
         from .live_routes import install_live
@@ -135,6 +137,11 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
         else:
             status, code = error.code, error.name.upper().replace(" ", "_")
             message = "Choose a video of 250 MiB or less." if status == 413 else error.name
+            if not request.path.startswith("/api/"):
+                message = {403: "Your account does not have permission for this action.",
+                           404: "This page or record could not be found.",
+                           409: "The station state changed. Refresh the page and check its current status.",
+                           405: "Open this page from the station navigation."}.get(status, message)
         if request.path.startswith("/api/"):
             return jsonify(error=dict(code=code, message=message, request_id=uid())), status
         if request.endpoint == "upload" and g.get("user"):

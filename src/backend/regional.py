@@ -9,10 +9,13 @@ BROADCAST_AGE = 3_600_000
 PREVIEW_AGE = 600_000
 
 ACTIVE_REGIONS = """
-    SELECT r.id,r.name,r.district_id,d.name AS district_name
+    SELECT r.id,r.name,r.district_id,d.name AS district_name,s.id AS state_id,s.name AS state_name
       FROM region r JOIN district d ON d.id=r.district_id
+      LEFT JOIN official_district o ON o.id=d.official_id LEFT JOIN indian_state s ON s.id=o.state_id
      WHERE r.active=1 AND d.active=1
 """
+SELECTABLE_REGIONS = ACTIVE_REGIONS + " AND s.id IS NOT NULL"
+
 # Eligibility is evaluated per message, including the live camera's current assignment.
 ELIGIBLE = """
     s.consent_ms IS NOT NULL AND s.enabled=1 AND s.paused=0 AND s.blocked=0

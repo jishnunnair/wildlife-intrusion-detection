@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}Dashboard{% endblock %}
+{% block back_link %}{% endblock %}
 {% block content %}
 <div class="pagehead"><div><p class="eyebrow">Station dashboard</p><h1>Monitoring overview</h1></div>
 <a class="action" href="{{ url_for('live_page') if config.REAL_MODEL else url_for('index') }}">{{ icon('camera' if config.REAL_MODEL else 'upload') }}{{ 'Live monitoring' if config.REAL_MODEL else 'Analyze a recording' }}</a></div>
@@ -27,7 +28,7 @@
   </section>
   <section class="panel">
     <div class="section-head"><h2>Recent incidents</h2>{% if g.user.role == 'admin' %}<a href="{{ url_for('regional_admin',section='detections') }}">View history</a>{% endif %}</div>
-    {% for item in recent %}<a class="row incident-row" href="{{ url_for('incident',incident_id=item.id) }}">
+    {% for item in recent %}<a class="row incident-row" href="{{ url_for('incident',incident_id=item.id, origin='dashboard') }}">
       <span><strong>{{ item.raw_label }}</strong><small>{{ item.source_name }} · {{ item.created_ms|isttime }}</small></span>
       <span class="severity {{ item.level }}">{{ item.level|capitalize }}</span></a>
     {% else %}<p class="empty">No confirmed incidents yet. Camera and recording incidents will appear here.</p>{% endfor %}

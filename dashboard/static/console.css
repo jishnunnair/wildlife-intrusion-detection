@@ -228,3 +228,7 @@ input[type=checkbox], input[type=radio] { width: 1.05rem; height: 1.05rem; verti
   .profile-label { font-size: .66rem; }
   .section-head { gap: .55rem; }
 }
+
+.back-link { display: inline-block; padding: .5rem 0; margin-bottom: .5rem; }
+[data-location-fields] { display: grid; gap: .65rem; }
+[data-location-fields] select { display: block; width: 100%; }

@@ -41,7 +41,7 @@
   <div class="row">
     <span><strong>{{ item.raw_label }}</strong><small>{{ item.source_name }} · {{ item.source_location }} · {{ item.observed_ms|isttime }}</small></span>
     <span>{{ '%.0f'|format(item.score*100) }}% · Track {{ item.track_key }} · <span class="severity {{ item.level }}">{{ item.level|capitalize }}</span></span>
-    {% if item.incident_id %}<a href="{{ url_for('incident', incident_id=item.incident_id) }}">Open incident</a>{% endif %}
+    {% if item.incident_id %}<a href="{{ url_for('incident', incident_id=item.incident_id, origin='live') }}">Open incident</a>{% endif %}
   </div>
   {% else %}<p>No confirmed camera detections yet.</p>{% endfor %}
 </section>

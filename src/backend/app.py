@@ -11,7 +11,7 @@ from werkzeug.exceptions import HTTPException
 from . import auth, demo, media
 from .dashboard import dashboard
 from .notifications import LocalSender, StationTelegram, install_settings
-from .regional import ACTIVE_REGIONS
+from .regional import SELECTABLE_REGIONS
 from .regional_admin import install_admin
 from .store import ist_time, ROOT, audit, clock_time, database, digest, initialize, now, uid
 from .uploads import accept
@@ -123,11 +123,13 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
     def upload_page(error=None):
         with database(home) as db:
             jobs = db.execute(RUN + " ORDER BY r.created_ms DESC LIMIT 25").fetchall()
-            regions = db.execute(ACTIVE_REGIONS + " AND r.notifications=1 ORDER BY d.name,r.name").fetchall()
+            regions = db.execute(SELECTABLE_REGIONS + " AND r.notifications=1 ORDER BY s.name,d.name,r.name").fetchall()
             alerts = db.execute("SELECT alerts FROM regional_settings WHERE id=1").fetchone()[0]
-        districts = {row["district_id"]: row["district_name"] for row in regions}
+        districts = {row["district_id"]: dict(id=row["district_id"], name=row["district_name"],
+                                               state_id=row["state_id"]) for row in regions}
+        states = {row["state_id"]: dict(id=row["state_id"], name=row["state_name"]) for row in regions}
         return render_template("uploads.html", jobs=jobs, error=error, key=uid(),
-                               districts=districts, regions=regions, alerts=alerts)
+                               states=states.values(), districts=districts.values(), regions=regions, alerts=alerts)
 
     @app.errorhandler(HTTPException)
     @app.errorhandler(media.Problem)
@@ -158,8 +160,13 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
         if g.user["role"] not in ("operator", "admin"):
             abort(403)
         key = request.headers.get("Idempotency-Key") if request.path.startswith("/api/") else request.form.get("request_key")
+        state = request.form.get("state")
+        if request.endpoint == "upload" and not state and (
+            request.form.get("district") or request.form.get("region")
+        ):
+            raise media.Problem("UPLOAD_REGION", "Select a state, district and region.", 422)
         run_id = accept(app, g.user["id"], key, request.files.get("file"),
-                        district=request.form.get("district"), region=request.form.get("region"),
+                        state=state, district=request.form.get("district"), region=request.form.get("region"),
                         raw_masks=request.form.get("masks"), masks_reviewed=request.form.get("masks_reviewed") == "1",
                         private_photo_reviewed=request.form.get("private_photo_reviewed") == "1")
         if request.path.startswith("/api/"):

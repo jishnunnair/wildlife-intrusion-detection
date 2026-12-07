@@ -1,0 +1,28 @@
+{% macro location_fields(states, districts, regions=none, required=true, selected_state='', selected_district='', selected_region='') %}
+<div data-location-fields>
+  <label>State or union territory
+    <select name="state" {% if required %}required{% endif %}>
+      <option value="">Select state</option>
+      {% for state in states %}<option value="{{ state.id }}" {% if state.id|string == selected_state|string %}selected{% endif %}>{{ state.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>District
+    <select name="district" {% if required %}required{% endif %}>
+      <option value="">Select district</option>
+      {% for district in districts if district.state_id and (district.active is undefined or district.active) %}
+      <option value="{{ district.id }}" data-parent="{{ district.state_id }}" {% if district.id|string == selected_district|string %}selected{% endif %}>{{ district.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% if regions is not none %}
+  <label>Region
+    <select name="region" {% if required %}required{% endif %}>
+      <option value="">Select region</option>
+      {% for region in regions if region.state_id and (region.active is undefined or (region.active and region.district_active)) %}
+      <option value="{{ region.id }}" data-parent="{{ region.district_id }}" {% if region.id|string == selected_region|string %}selected{% endif %}>{{ region.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% endif %}
+</div>
+{% endmacro %}

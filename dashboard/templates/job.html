@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
 {% block title %}Processing status{% endblock %}
 {% block head %}{% if job.state in ('queued','running') %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block back_link %}{{ back('video analysis', url_for('index')) }}{% endblock %}
 {% block content %}
-<nav><a href="{{ url_for('index') }}">Uploaded videos</a> / Processing status</nav>
 <div class="pagehead"><div><p class="eyebrow">DEMO / RECORDED FOOTAGE</p><h1>{{ job.source_name }}</h1></div><span class="state {{ job.state }}">{{ job.state|capitalize }}</span></div>
 <section class="panel"><h2>Processing status</h2>
 <dl class="facts"><div><dt>Analyzed</dt><dd>{{ (job.duration_ms if job.state=='completed' else job.last_offset_ms)|cliptime }} / {{ job.duration_ms|cliptime }}</dd></div>

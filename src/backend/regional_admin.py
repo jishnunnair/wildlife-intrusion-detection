@@ -5,7 +5,7 @@ from flask import abort, g, redirect, render_template, request, url_for
 
 from .dashboard import dashboard
 from .media import Problem
-from .regional import (ACTIVE_REGIONS, BROADCAST_AGE, ELIGIBLE, PREVIEW_AGE, add_audience,
+from .regional import (SELECTABLE_REGIONS, BROADCAST_AGE, ELIGIBLE, PREVIEW_AGE, add_audience,
                        cancel_ineligible)
 from .store import audit, database, now, uid
 
@@ -24,17 +24,20 @@ PAGES = {
 PAGE_SIZE = 30
 
 REGIONS = """
-    SELECT r.*,d.name AS district_name,d.active AS district_active,
+    SELECT r.*,d.name AS district_name,d.active AS district_active,o.state_id,s.name AS state_name,
            (SELECT count(*) FROM subscription x JOIN subscriber s ON s.id=x.subscriber_id
             WHERE x.region_id=r.id AND s.consent_ms IS NOT NULL AND s.enabled=1 AND s.blocked=0) AS subscribers,
            (SELECT count(*) FROM camera_region x WHERE x.region_id=r.id) AS cameras
-    FROM region r JOIN district d ON d.id=r.district_id ORDER BY d.name,r.name,r.id
+    FROM region r JOIN district d ON d.id=r.district_id
+    LEFT JOIN official_district o ON o.id=d.official_id LEFT JOIN indian_state s ON s.id=o.state_id
+    ORDER BY s.name,d.name,r.name,r.id
 """
 CAMERAS = """
     SELECT c.*,r.id AS region_id,r.name AS region_name,
-           d.name AS district_name,json_array_length(c.masks_json)>0 AS masked
+           d.id AS district_id,o.state_id,d.name AS district_name,json_array_length(c.masks_json)>0 AS masked
     FROM camera c LEFT JOIN camera_region cr ON c.id=cr.camera_id
-    LEFT JOIN region r ON r.id=cr.region_id LEFT JOIN district d ON d.id=r.district_id ORDER BY c.name,c.id
+    LEFT JOIN region r ON r.id=cr.region_id LEFT JOIN district d ON d.id=r.district_id
+    LEFT JOIN official_district o ON o.id=d.official_id ORDER BY c.name,c.id
 """
 
 
@@ -68,22 +71,52 @@ def require_row(db, sql, params):
 
 
 def save_scope(db, section, target):
-    values = (label(), checked("active"))
+    active = checked("active")
     if section == "districts":
-        if target:
-            require_row(db, "SELECT id FROM district WHERE id=?", (target,))
-            db.execute("UPDATE district SET name=?,active=? WHERE id=?", (*values, target))
+        current = require_row(db, "SELECT * FROM district WHERE id=?", (target,)) if target else None
+        if current and current["official_id"] is not None:
+            db.execute("UPDATE district SET active=? WHERE id=?", (active, target))
         else:
-            target = db.execute("INSERT INTO district(name,active) VALUES(?,?)", values).lastrowid
+            official = db.execute("SELECT id,name FROM official_district WHERE id=? AND state_id=?",
+                                  (form_id("district"), form_id("state"))).fetchone()
+            if not official:
+                reject(422, "Choose a district in the selected state.")
+            values = (official["id"], official["name"], active)
+            if current:
+                db.execute("UPDATE district SET official_id=?,name=?,active=? WHERE id=?", (*values, target))
+            else:
+                target = db.execute("INSERT INTO district(official_id,name,active) VALUES(?,?,?)", values).lastrowid
     elif target:
-        # Keep the parent stable so an existing subscription keeps its geographical meaning.
         require_row(db, "SELECT id FROM region WHERE id=?", (target,))
         db.execute("UPDATE region SET name=?,active=?,notifications=? WHERE id=?",
-                   (*values, checked("notifications"), target))
+                   (label(), active, checked("notifications"), target))
     else:
+        district = form_id("district")
+        if not db.execute("SELECT 1 FROM district d JOIN official_district o ON o.id=d.official_id "
+                          "WHERE d.id=? AND d.active AND o.state_id=?", (district, form_id("state"))).fetchone():
+            reject(422, "Choose an active district in the selected state.")
         target = db.execute("INSERT INTO region(name,active,notifications,district_id) VALUES(?,?,?,?)",
-                            (*values, checked("notifications"), form_id("district"))).lastrowid
+                            (label(), active, checked("notifications"), district)).lastrowid
     return str(target)
+
+
+LOCATION_TABLES = {"districts": "district", "regions": "region"}
+
+
+def deletion_target(db, section, target):
+    table = LOCATION_TABLES[section]
+    return require_row(db, f"SELECT id,name FROM {table} WHERE id=?", (target,))
+
+
+def delete_scope(db, section, target):
+    row = deletion_target(db, section, target)
+    if request.form.get("confirm_id") != str(row["id"]):
+        reject(422, "Review and confirm this location before deleting it.")
+    table = LOCATION_TABLES[section]
+    try:
+        db.execute(f"DELETE FROM {table} WHERE id=?", (target,))
+    except sqlite3.IntegrityError:
+        reject(409, "This location is in use. Its records are protected. You can deactivate it instead.")
 
 
 def change_user(db, target, action):
@@ -132,7 +165,7 @@ def make_preview(db):
         if targets:
             reject(422, "Choose either all consenting registered users or specific regions.")
     elif audience == "regions":
-        active = {str(row["id"]) for row in db.execute(ACTIVE_REGIONS + " AND r.notifications=1")}
+        active = {str(row["id"]) for row in db.execute(SELECTABLE_REGIONS + " AND r.notifications=1")}
         if not targets or not targets <= active:
             reject(422, "Select at least one region with notifications enabled.")
     else:
@@ -180,8 +213,17 @@ def install_admin(app):
         offset = (page - 1) * PAGE_SIZE
         context = {}
         with database(home) as db:
-            if section in ("districts", "regions"):
-                context["districts"] = db.execute("SELECT * FROM district ORDER BY name,id").fetchall()
+            if section in ("districts", "regions", "cameras"):
+                context["states"] = db.execute("SELECT * FROM indian_state ORDER BY name").fetchall()
+                context["districts"] = db.execute("""
+                    SELECT d.*,o.state_id,s.name AS state_name FROM district d
+                    LEFT JOIN official_district o ON o.id=d.official_id LEFT JOIN indian_state s ON s.id=o.state_id
+                    ORDER BY s.name,d.name,d.id
+                """).fetchall()
+            if section == "districts":
+                context["catalog"] = db.execute("SELECT * FROM official_district ORDER BY name,id").fetchall()
+            if section in ("districts", "regions") and "delete_id" in request.args:
+                context["deleting"] = deletion_target(db, section, request.args["delete_id"])
             if section in ("regions", "cameras", "broadcasts"):
                 context["regions"] = db.execute(REGIONS).fetchall()
             if section in ("cameras", "live"):
@@ -266,15 +308,19 @@ def install_admin(app):
                 db.execute("BEGIN IMMEDIATE")
                 if section in ("districts", "regions") and action == "save":
                     target = save_scope(db, section, target)
-                elif section == "cameras" and action == "save":
+                elif section in ("districts", "regions") and action == "delete":
+                    delete_scope(db, section, target)
+                elif section == "cameras" and action in ("save", "unassign"):
                     require_row(db, "SELECT id FROM camera WHERE id=?", (target,))
-                    if request.form.get("region"):
+                    if action == "unassign":
+                        db.execute("DELETE FROM camera_region WHERE camera_id=?", (target,))
+                    else:
                         region = form_id("region")
-                        require_row(db, ACTIVE_REGIONS + " AND r.id=?", (region,))
+                        if not db.execute(SELECTABLE_REGIONS + " AND r.id=? AND d.id=? AND s.id=?",
+                                          (region, form_id("district"), form_id("state"))).fetchone():
+                            reject(422, "Choose an active region in the selected district and state.")
                         db.execute("INSERT INTO camera_region VALUES(?,?) ON CONFLICT(camera_id) DO UPDATE "
                                    "SET region_id=excluded.region_id", (target, region))
-                    else:
-                        db.execute("DELETE FROM camera_region WHERE camera_id=?", (target,))
                 elif section == "users":
                     change_user(db, target, action)
                 elif section == "settings" and action == "save":

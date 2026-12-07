@@ -1,8 +1,18 @@
 {% extends 'base.html' %}
 {% block title %}Incident {{ incident.id }}{% endblock %}
 {% block head %}{% if (deliveries|list + regional|list)|selectattr('status','in',['pending','leased','retry'])|list %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block back_link %}
+  {% set origin = request.args.get('origin') %}
+  {% if origin in ('alerts','detections') and g.user.role == 'admin' %}
+    {{ back('alert history' if origin == 'alerts' else 'detection history',
+            url_for('regional_admin', section=origin, page=request.args.get('page', 1)|int(1))) }}
+  {% elif origin == 'dashboard' %}{{ super() }}
+  {% elif origin == 'live' and config.REAL_MODEL %}{{ back('live monitoring', url_for('live_page')) }}
+  {% elif incident.upload_id %}{{ back('processing status', url_for('job', run_id=incident.run_id)) }}
+  {% elif config.REAL_MODEL %}{{ back('live monitoring', url_for('live_page')) }}
+  {% else %}{{ super() }}{% endif %}
+{% endblock %}
 {% block content %}
-<nav>{% if incident.upload_id %}<a href="{{ url_for('index') }}">Uploaded videos</a> / <a href="{{ url_for('job',run_id=incident.run_id) }}">Processing status</a>{% elif config.get('REAL_MODEL') %}<a href="{{ url_for('live_page') }}">Live monitoring</a>{% endif %} / Incident</nav>
 <div class="pagehead"><div><p class="eyebrow">{{ 'Uploaded video' if incident.upload_id else 'Live camera' }} · {{ 'Scripted detector' if demo_mode else 'AI Wildlife Detector' }}</p><h1>{{ incident.raw_label }}</h1><p class="muted">Incident <code>{{ incident.id }}</code></p></div><span class="severity {{ incident.level }}">{{ incident.level|upper }}</span></div>
 <div class="columns"><section class="panel">
 <h2>Evidence image</h2>

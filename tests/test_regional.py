@@ -110,7 +110,9 @@ class RegionalTests(unittest.TestCase):
         with database(self.home) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM subscriber").fetchone()[0], 0)
         self.assertIn("store your private", self.telegram(101, "districts:0")["text"])
-        self.assertIn("Pathanamthitta", str(self.telegram(101, "consent")["reply_markup"]))
+        self.assertIn("Kerala", str(self.telegram(101, "consent")["reply_markup"]))
+        self.assertIn("Pathanamthitta", str(self.telegram(101, "districts:32:0")["reply_markup"]))
+        self.assertNotIn("Pathanamthitta", str(self.telegram(101, "districts:33:0")["reply_markup"]))
         chooser = str(self.telegram(101, "regions:1:0")["reply_markup"])
         self.assertIn("Malayalappuzha", chooser)
         self.assertIn("Cheenkalthadam", chooser)
@@ -267,10 +269,10 @@ class RegionalTests(unittest.TestCase):
             self.assertEqual(viewer.get(path).status_code, 403, path)
         self.assertEqual(self.post(viewer, "/admin/districts", name="Other", active="1").status_code, 403)
         self.assertEqual(admin.post("/admin/districts", data={"name": "Other"}).status_code, 403)
-        self.assertEqual(self.post(admin, "/admin/districts", name="Other", active="1").status_code, 303)
-        self.assertEqual(self.post(admin, "/admin/regions", name="Hill", district="2", active="1",
+        self.assertEqual(self.post(admin, "/admin/districts", state="32", district="560", active="1").status_code, 303)
+        self.assertEqual(self.post(admin, "/admin/regions", name="Hill", state="32", district="2", active="1",
                                    notifications="1").status_code, 303)
-        self.assertEqual(self.post(admin, "/admin/cameras", id="cam2", region="4").status_code, 303)
+        self.assertEqual(self.post(admin, "/admin/cameras", id="cam2", state="32", district="2", region="4").status_code, 303)
         self.join(101, 1)
         self.encounter(level="critical")
         self.assertEqual(self.post(admin, "/admin/regions", id="1", name="Malayalappuzha",
@@ -279,6 +281,79 @@ class RegionalTests(unittest.TestCase):
         with database(self.home) as db:
             self.assertEqual(db.execute("SELECT region_id FROM camera_region WHERE camera_id='cam2'").fetchone()[0], 4)
             self.assertEqual(db.execute("SELECT count(*) FROM pragma_foreign_key_check").fetchone()[0], 0)
+
+    def test_location_validation_and_protected_deletion(self):
+        admin, viewer = self.login(), self.login("viewer")
+        self.assertEqual(self.post(admin, "/admin/districts", state="33", district="560").status_code, 422)
+        self.assertEqual(self.post(admin, "/admin/regions", state="33", district="1", name="Hill").status_code, 422)
+        self.assertEqual(self.post(admin, "/admin/cameras", id="cam", state="33", district="1", region="1").status_code, 422)
+        preview = "/admin/regions?delete_id=1"
+        self.assertEqual(viewer.get(preview).status_code, 403)
+        self.assertIn(b"Delete Malayalappuzha?", admin.get(preview).data)
+
+        def remove(section, target, confirmation):
+            return self.post(admin, "/admin/" + section, action="delete", id=target, confirm_id=confirmation)
+
+        self.assertEqual(remove("regions", "1", "3").status_code, 422)
+        self.assertEqual(remove("regions", "1", "1").status_code, 409)  # camera
+        self.assertEqual(remove("districts", "1", "1").status_code, 409)  # children
+        self.join(101, 2)
+        self.assertEqual(remove("regions", "2", "2").status_code, 409)  # subscription
+        self.assertEqual(remove("regions", "3", "3").status_code, 303)
+        self.assertEqual(self.post(admin, "/admin/districts", state="32", district="560", active="1").status_code, 303)
+        self.assertEqual(self.post(admin, "/admin/regions", state="32", district="2", name="Hill", active="1").status_code, 303)
+        self.assertIn("unavailable", self.telegram(101, "join:3")["text"])
+        self.assertEqual(remove("regions", "4", "4").status_code, 303)
+        self.assertEqual(remove("districts", "2", "2").status_code, 303)
+        with database(self.home) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM camera_region").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT count(*) FROM subscription").fetchone()[0], 1)
+            self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
+
+    def test_historical_regions_and_contextual_back_links(self):
+        client = self.station_uploads()
+        self.assertEqual(self.submit_clip(client, state="33").status_code, 422)
+        self.assertEqual(self.submit_clip(client, state="").status_code, 422)
+        self.assertEqual(self.submit_clip(client).status_code, 303)
+        self.assertEqual(self.submit_clip(client, state="33").status_code, 409)
+        self.process_upload()
+        with database(self.home) as db:
+            db.execute("DELETE FROM camera_region")
+            run, location = db.execute("SELECT id,source_location FROM run WHERE upload_region_id=1").fetchone()
+            self.assertEqual(location, "Kerala / Pathanamthitta / Malayalappuzha")
+            incident = db.execute("SELECT id FROM incident").fetchone()[0]
+        conflict = self.post(client, "/admin/regions", action="delete", id="1", confirm_id="1")
+        self.assertEqual(conflict.status_code, 409)
+        self.assertIn(b'Back to regions', conflict.data)
+        case = "/incidents/" + incident
+        self.assertIn(('/runs/' + run).encode(), client.get(case).data)
+        self.assertIn(b'Back to processing status', client.get(case).data)
+        self.assertIn(b'/admin/alerts?page=2', client.get(case + "?origin=alerts&page=2").data)
+        self.assertIn(b'Back to dashboard', client.get(case + "?origin=dashboard").data)
+        self.assertNotIn(b'example.invalid', client.get(case + "?origin=https://example.invalid").data)
+        preview = self.post(client, "/admin/broadcasts", action="preview", audience="regions", region="2", message="Exercise")
+        self.assertIn(b'Back to Broadcast Centre', client.get(preview.location).data)
+        self.assertEqual(self.post(client, "/admin/regions", action="delete", id="2", confirm_id="2").status_code, 409)
+
+    def test_legacy_districts_migrate_without_guessing_ambiguous_names(self):
+        legacy = self.home / "legacy-v3"
+        legacy.mkdir()
+        with database(legacy) as db:
+            for filename in ("schema.sql", "regional.sql", "regional_uploads.sql"):
+                db.executescript((ROOT / "database" / filename).read_text(encoding="utf-8"))
+            db.execute("INSERT INTO district(id,name) VALUES(5,'Local test district'),(6,'Bilaspur')")
+            db.execute("INSERT INTO region(id,district_id,name) VALUES(8,5,'River')")
+            db.execute("INSERT INTO subscriber(id,chat_id) VALUES('existing',101)")
+            db.execute("INSERT INTO subscription VALUES('existing',8)")
+        initialize(legacy)
+        initialize(legacy)
+        with database(legacy) as db:
+            self.assertEqual([tuple(r) for r in db.execute("SELECT id,official_id FROM district ORDER BY id")],
+                             [(1, 564), (5, None), (6, None)])
+            self.assertEqual(tuple(db.execute("SELECT * FROM subscription").fetchone()), ("existing", 8))
+            self.assertEqual(db.execute("SELECT count(*) FROM indian_state").fetchone()[0], 36)
+            self.assertEqual(db.execute("SELECT count(*) FROM official_district").fetchone()[0], 790)
+            self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
 
     def test_broadcast_preview_confirmation_and_selected_audience(self):
         admin = self.login()
@@ -322,7 +397,7 @@ class RegionalTests(unittest.TestCase):
         return self.login()
 
     def submit_clip(self, client, key="upload", **overrides):
-        values = dict(district="1", region="1", masks_reviewed="1", masks="[[[0,0],[0.25,0],[0.25,1],[0,1]]]")
+        values = dict(state="32", district="1", region="1", masks_reviewed="1", masks="[[[0,0],[0.25,0],[0.25,1],[0,1]]]")
         values.update(overrides)
         data = (self.home / "fixtures/positive.mp4").read_bytes()
         return self.post(client, "/uploads", request_key=key, file=(io.BytesIO(data), "trail.mp4"), **values)
@@ -503,7 +578,7 @@ class RegionalTests(unittest.TestCase):
         initialize(legacy)
         initialize(legacy)
         with database(legacy) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
             self.assertEqual(tuple(db.execute("SELECT private_chat_id,enabled FROM recipient").fetchone()), (100, 1))
             self.assertEqual(db.execute("SELECT count(*) FROM region").fetchone()[0], 3)
             self.assertEqual(db.execute("SELECT count(*) FROM pragma_foreign_key_check").fetchone()[0], 0)

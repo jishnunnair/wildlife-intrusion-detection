@@ -65,7 +65,8 @@ async function check() {
         await page.getByText(/Completed with zero qualifying incidents/).waitFor();
         console.log('Negative: completed, zero incidents and notifications.');
       }
-      await page.getByRole('link', { name: 'Uploaded videos', exact: true }).click();
+      if (scenario === 'Positive') await page.getByRole('link', { name: '← Back to processing status' }).click();
+      await page.getByRole('link', { name: '← Back to video analysis' }).click();
     }
     await page.getByLabel('Video file').setInputFiles({
       name: 'invalid.mp4', mimeType: 'video/mp4', buffer: Buffer.from('Plain text renamed as video')

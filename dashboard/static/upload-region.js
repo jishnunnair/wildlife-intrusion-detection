@@ -1,18 +1,3 @@
-const district = document.querySelector("#upload-district");
-const region = document.querySelector("#upload-region");
-function updateRegions() {
-    for (const option of region.options) {
-        if (!option.value) continue;
-        option.disabled = option.hidden = option.dataset.district !== district.value;
-    }
-    if (region.selectedOptions[0]?.disabled) region.value = "";
-    region.required = district.required || Boolean(district.value);
-}
-if (district) {
-    district.addEventListener("change", updateRegions);
-    updateRegions();
-}
-
 const video = document.querySelector("#mask-video");
 const canvas = document.querySelector("#mask-canvas");
 const preview = document.querySelector("#mask-preview");

@@ -20,29 +20,47 @@
     </nav>
   {% endif %}
 {% endmacro %}
+{% from 'location_fields.html' import location_fields %}
+{% block back_link %}
+  {% if deleting or draft %}{{ back(pages[section], url_for('regional_admin', section=section)) }}
+  {% else %}{{ super() }}{% endif %}
+{% endblock %}
 {% block content %}
 <div class="regional-shell">
   <section class="regional-content" aria-labelledby="regional-heading">
     <p class="eyebrow">Station administration</p><h1 id="regional-heading">{{ pages[section] }}</h1>
-    {% if section in ['districts','regions'] %}
+    {% if deleting %}
+      <form class="regional-card regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
+        {{ csrf() }}<input type="hidden" name="id" value="{{ deleting.id }}">
+        <input type="hidden" name="confirm_id" value="{{ deleting.id }}">
+        <h2>Delete {{ deleting.name }}?</h2>
+        <p>Only unused locations can be deleted. Existing assignments, subscriptions and history are protected.</p>
+        <button name="action" value="delete">Confirm deletion</button>
+        <a href="{{ url_for('regional_admin', section=section) }}">Cancel</a>
+      </form>
+    {% elif section in ['districts','regions'] %}
       {% set entries = districts if section == 'districts' else regions %}
       {% for entry in [none] + entries %}
         <form class="regional-card regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
           {{ csrf() }}
           <h2>{{ entry.name if entry else ('Add district' if section == 'districts' else 'Add region') }}</h2>
           {% if entry %}<input type="hidden" name="id" value="{{ entry.id }}">{% endif %}
-          {% if section == 'regions' %}
-            {% if entry %}<p>{{ entry.district_name }} · {{ entry.cameras }} cameras · {{ entry.subscribers }} registered users</p>
+          {% if section == 'districts' %}
+            {% if entry and entry.official_id %}
+              <p>{{ entry.state_name }} / {{ entry.name }}</p>
             {% else %}
-              <label>District <select name="district" required>
-                {% for district in districts %}<option value="{{ district.id }}">{{ district.name }}</option>{% endfor %}
-              </select></label>
+              {% if entry %}<p>Verify the state and district for this existing record.</p>{% endif %}
+              {{ location_fields(states, catalog) }}
             {% endif %}
+          {% else %}
+            {% if entry %}<p>{{ entry.state_name or 'State unverified' }} / {{ entry.district_name }} · {{ entry.cameras }} cameras · {{ entry.subscribers }} registered users</p>
+            {% else %}{{ location_fields(states, districts) }}{% endif %}
+            <label>Region name <input name="name" maxlength="80" required value="{{ entry.name if entry else '' }}"></label>
           {% endif %}
-          <label>Name <input name="name" maxlength="80" required value="{{ entry.name if entry else '' }}"></label>
           {{ flag('active', 'Active', entry.active if entry else true) }}
           {% if section == 'regions' %}{{ flag('notifications', 'Regional notifications', entry.notifications if entry else true) }}{% endif %}
           <button>{{ 'Save changes' if entry else 'Add ' ~ ('district' if section == 'districts' else 'region') }}</button>
+          {% if entry %}<a href="{{ url_for('regional_admin', section=section, delete_id=entry.id) }}">Delete {{ entry.name }}</a>{% endif %}
         </form>
       {% endfor %}
     {% elif section in ['cameras','live'] %}
@@ -62,13 +80,10 @@
             <p>{{ 'Privacy masks configured' if camera.masked else 'Unmasked photos require administrator approval for each private test run' }}</p>
             <form class="regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
               {{ csrf() }}<input type="hidden" name="id" value="{{ camera.id }}">
-              <label>Region <select name="region">
-                <option value="">Unassigned</option>
-                {% for region in regions if (region.active and region.district_active) or region.id == camera.region_id %}
-                  <option value="{{ region.id }}" {% if camera.region_id == region.id %}selected{% endif %} {% if not (region.active and region.district_active) %}disabled{% endif %}>{{ region.district_name }} / {{ region.name }}</option>
-                {% endfor %}
-              </select></label>
+              {% if camera.region_id %}<p>Current assignment · {{ camera.district_name }} / {{ camera.region_name }}</p>{% endif %}
+              {{ location_fields(states, districts, regions, true, camera.state_id, camera.district_id, camera.region_id) }}
               <button>Save assignment</button>
+              {% if camera.region_id %}<button class="quiet" name="action" value="unassign" formnovalidate>Unassign camera</button>{% endif %}
             </form>
           {% elif camera.region_name %}<p>{{ camera.district_name }} / {{ camera.region_name }}</p>{% endif %}
         </div>
@@ -109,13 +124,13 @@
           <tbody>{% for row in rows[:page_size] %}
             <tr><td>{{ row.raw_label }}</td><td>{{ '%.1f'|format(row.score * 100) }}%</td><td><span class="severity {{ row.level }}">{{ (row.level or "Unclassified")|upper }}</span></td>
             <td>{{ row.source_name }}</td><td>{{ (row.observed_ms or row.recorded_ms)|isttime }}</td>
-            <td>{% if row.incident_id %}<a href="{{ url_for('incident', incident_id=row.incident_id) }}">Open incident</a>{% else %}—{% endif %}</td></tr>
+            <td>{% if row.incident_id %}<a href="{{ url_for('incident', incident_id=row.incident_id, origin=section, page=page) }}">Open incident</a>{% else %}—{% endif %}</td></tr>
           {% else %}<tr><td colspan="6">No detections recorded.</td></tr>{% endfor %}</tbody>
         </table>
       {% else %}
         <table aria-label="Alert deliveries"><thead><tr><th>Incident / broadcast</th><th>Recipient</th><th>Outcome</th><th>Attempts</th><th>Telegram ID</th></tr></thead>
           <tbody>{% for row in rows[:page_size] %}
-            <tr><td>{% if row.incident_id %}<a href="{{ url_for('incident', incident_id=row.incident_id) }}">{{ row.incident_id }}</a>
+            <tr><td>{% if row.incident_id %}<a href="{{ url_for('incident', incident_id=row.incident_id, origin=section, page=page) }}">{{ row.incident_id }}</a>
               {% else %}Broadcast <code>{{ row.message_id }}</code>{% endif %}<small>{{ row.confirmed_ms|isttime }}</small></td>
             <td><code>{{ row.subscriber_id or '—' }}</code></td><td>{{ ('Simulated acceptance' if row.detail == 'Simulated locally' else 'Telegram API accepted') if row.status == 'accepted' else row.status|capitalize }}{% if row.detail %}<small>{{ row.detail }}</small>{% endif %}
             {% if row.status == 'retry' %}<small>Due {{ row.due_ms|isttime }}</small>{% endif %}</td>
@@ -151,8 +166,8 @@
             <label class="check"><input type="radio" name="audience" value="all" required>All consenting registered users</label>
           </fieldset>
           <fieldset><legend>Regions</legend>
-            {% for region in regions if region.active and region.district_active and region.notifications %}
-              {{ flag('region', region.district_name ~ ' / ' ~ region.name, submitted=region.id) }}
+            {% for region in regions if region.state_id and region.active and region.district_active and region.notifications %}
+              {{ flag('region', (region.state_name or 'State unverified') ~ ' / ' ~ region.district_name ~ ' / ' ~ region.name, submitted=region.id) }}
             {% endfor %}
           </fieldset>
           <button name="action" value="preview">Preview broadcast</button>

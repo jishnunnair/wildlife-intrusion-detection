@@ -74,6 +74,12 @@ Chrome exercised every station page with a disposable fixture and loopback-only 
 
 All 60 Python regressions passed in the working station checkout, including four local preparation tests and new checks for dashboard counts, alert-history access and label bounds. The real 62-class ONNX detector and ByteTrack completed a generated negative recording with zero incidents in a disposable database. The nine pre-existing modified or untracked training, packaging, station and preparation-test files matched their pre-integration hashes.
 
+## WildGuard AI 1.0 location controls, 8 December 2026
+
+The station uses a bundled Indian state/union territory and official district directory. Administrators configure local regions. Uploads, camera assignments and private Telegram registration use dependent selections and validate their relationships. Districts with ambiguous or unknown legacy names retain their IDs for administrator verification. Existing subscriptions and delivery history retain their references. Deleting an unused location requires confirmation. In-use locations can be deactivated. Nested pages link back to their originating workflow, including paginated incident histories.
+
+The D: working checkout passed 63 Python tests, including four local preparation tests. The isolated commit candidate passed all 59 repository tests. Headless Chrome passed the existing upload smoke test and a mobile-width station check for cascading selections, camera persistence, deletion and return navigation. A disposable copy of the station database migrated from version 3 to 4 with all 427 original rows across 32 tables matching. SQLite integrity and foreign-key checks passed. Telegram traffic was mocked. The operating store and model were preserved.
+
 ## Working preferences
 
 Read this file with AGENTS.md, SRS.md and README.md at task start. Preserve approved requirements, keep implementation and documentation aligned, and record meaningful changes here. GitHub main is the default source of truth. Verify then commit and push completed changes. Keep private data, secrets and temporary build files local. Read-only questions need no commit.

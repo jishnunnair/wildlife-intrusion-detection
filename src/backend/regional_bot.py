@@ -6,7 +6,7 @@ from threading import Event
 
 import requests
 
-from .regional import ACTIVE_REGIONS, cancel_ineligible
+from .regional import SELECTABLE_REGIONS, cancel_ineligible
 from .store import DAY, database, now, uid
 
 PAGE_SIZE = 8
@@ -189,7 +189,7 @@ def menu(db, subscriber, action):
         return ("Wildlife Intrusion Detection · Laboratory prototype. DEMO messages request human review.", [MENU])
     if name == "menu":
         return "Wildlife Intrusion Detection", [
-            ("📍 Select Region", "districts:0"), ("🔔 My Regions", "subs:0"),
+            ("📍 Select Region", "states:0"), ("🔔 My Regions", "subs:0"),
             ("⚙️ Notification Settings", "settings"), ("ℹ️ About System", "about"), ("🆘 Help", "help"),
         ]
     if subscriber is None:
@@ -199,7 +199,7 @@ def menu(db, subscriber, action):
         return "This registration is suspended. Contact the project administrator.", [MENU]
     if name == "settings":
         if subscriber["consent_ms"] is None:
-            return "Consent is required to receive DEMO alerts and broadcasts.", [("Review consent", "districts:0"), MENU]
+            return "Consent is required to receive DEMO alerts and broadcasts.", [("Review consent", "states:0"), MENU]
         pause = ("Enable Alerts", "resume") if subscriber["paused"] else ("Disable Alerts", "pause")
         return (f"Notification settings\nRegistration reference: {subscriber_id}",
                 [pause, ("Withdraw consent and remove all regions", "withdraw"), MENU])
@@ -214,25 +214,36 @@ def menu(db, subscriber, action):
         db.execute("UPDATE subscriber SET consent_ms=COALESCE(consent_ms,?) WHERE id=?", (now(), subscriber_id))
     elif subscriber["consent_ms"] is None:
         return consent_prompt()
-    if name in ("consent", "districts"):
-        number = args[0] if len(args) == 1 else 0
-        rows = db.execute("SELECT id,name FROM district WHERE active=1 ORDER BY name,id LIMIT ? OFFSET ?",
-                          (PAGE_SIZE + 1, number * PAGE_SIZE)).fetchall()
-        buttons = page(rows, number, "districts:", lambda r: (r["name"], f"regions:{r['id']}:0"))
-        return "Select a district" if rows else "No districts on this page.", [*buttons, MENU]
+    if name in ("consent", "states") or (name == "districts" and len(args) < 2):
+        number = args[0] if name == "states" and len(args) == 1 else 0
+        rows = db.execute("SELECT DISTINCT state_id,state_name FROM (" + SELECTABLE_REGIONS +
+                          ") ORDER BY state_name LIMIT ? OFFSET ?", (PAGE_SIZE + 1, number * PAGE_SIZE)).fetchall()
+        buttons = page(rows, number, "states:", lambda r: (r["state_name"], f"districts:{r['state_id']}:0"))
+        return "Select a state or union territory" if rows else "No states on this page.", [*buttons, MENU]
+    if name == "districts" and len(args) == 2:
+        state, number = args
+        rows = db.execute("SELECT DISTINCT district_id,district_name FROM (" + SELECTABLE_REGIONS +
+                          ") WHERE state_id=? ORDER BY district_name LIMIT ? OFFSET ?",
+                          (state, PAGE_SIZE + 1, number * PAGE_SIZE)).fetchall()
+        buttons = page(rows, number, f"districts:{state}:",
+                       lambda r: (r["district_name"], f"regions:{r['district_id']}:0"))
+        return "Select a district" if rows else "No districts on this page.", [*buttons, ("← States", "states:0"), MENU]
     if name == "regions" and len(args) == 2:
         district_id, number = args
-        rows = db.execute(ACTIVE_REGIONS + " AND r.district_id=? ORDER BY r.name,r.id LIMIT ? OFFSET ?",
+        rows = db.execute(SELECTABLE_REGIONS + " AND r.district_id=? ORDER BY r.name,r.id LIMIT ? OFFSET ?",
                           (district_id, PAGE_SIZE + 1, number * PAGE_SIZE)).fetchall()
         buttons = page(rows, number, f"regions:{district_id}:", lambda r: (r["name"], f"region:{r['id']}"))
+        parent = db.execute("SELECT o.state_id FROM district d JOIN official_district o ON o.id=d.official_id "
+                            "WHERE d.id=?", (district_id,)).fetchone()
+        back = ("← Districts", f"districts:{parent[0]}:0") if parent else ("← States", "states:0")
         return ("Select a region" if rows else "No regions on this page.",
-                [*buttons, ("← Districts", "districts:0"), MENU])
+                [*buttons, back, MENU])
     if name in ("region", "join") and len(args) == 1:
-        region = db.execute(ACTIVE_REGIONS + " AND r.id=?", args).fetchone()
+        region = db.execute(SELECTABLE_REGIONS + " AND r.id=?", args).fetchone()
         if region is None:
-            return "This region is unavailable.", [("← Districts", "districts:0"), MENU]
+            return "This region is unavailable.", [("← States", "states:0"), MENU]
         back = ("← Regions", f"regions:{region['district_id']}:0")
-        label = f"{region['district_name']} / {region['name']}"
+        label = f"{region['state_name']} / {region['district_name']} / {region['name']}"
         if name == "region":
             return f"Add {label} to My Regions?", [("Confirm region", f"join:{region['id']}"), back, MENU]
         db.execute("INSERT OR IGNORE INTO subscription VALUES(?,?)", (subscriber_id, region["id"]))
@@ -244,11 +255,12 @@ def menu(db, subscriber, action):
     if name == "subs":
         number = args[0] if len(args) == 1 else 0
         rows = db.execute("""
-            SELECT r.id,r.name,d.name AS district_name FROM subscription sub JOIN region r ON r.id=sub.region_id
-            JOIN district d ON d.id=r.district_id WHERE sub.subscriber_id=? ORDER BY d.name,r.name,r.id LIMIT ? OFFSET ?
+            SELECT r.id,r.name,d.name AS district_name,coalesce(s.name,'State unverified') AS state_name FROM subscription sub JOIN region r ON r.id=sub.region_id
+            JOIN district d ON d.id=r.district_id LEFT JOIN official_district o ON o.id=d.official_id
+            LEFT JOIN indian_state s ON s.id=o.state_id WHERE sub.subscriber_id=? ORDER BY s.name,d.name,r.name,r.id LIMIT ? OFFSET ?
         """, (subscriber_id, PAGE_SIZE + 1, number * PAGE_SIZE)).fetchall()
         buttons = page(rows, number, "subs:", lambda r: (
-            f"Remove {r['district_name']} / {r['name']}", f"leave:{r['id']}"
+            f"Remove {r['state_name']} / {r['district_name']} / {r['name']}", f"leave:{r['id']}"
         ))
         return "My Regions" if rows else "No selected regions on this page.", [*buttons, MENU]
     if name in ("pause", "resume") and not args:

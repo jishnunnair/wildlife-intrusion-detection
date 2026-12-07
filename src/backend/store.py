@@ -64,7 +64,15 @@ def initialize(home):
             version = 2
         if version == 2:
             db.executescript((ROOT / "database/regional_uploads.sql").read_text(encoding="utf-8"))
-        elif version != 3:
+            version = 3
+        if version == 3:
+            db.execute("PRAGMA foreign_keys=OFF")
+            try:
+                db.executescript((ROOT / "database/locations.sql").read_text(encoding="utf-8"))
+            finally:
+                db.rollback()
+                db.execute("PRAGMA foreign_keys=ON")
+        elif version != 4:
             raise RuntimeError("Unsupported database version.")
         db.execute("""CREATE TABLE IF NOT EXISTS telegram_commissioning (
             recipient_id TEXT PRIMARY KEY NOT NULL REFERENCES recipient(id),

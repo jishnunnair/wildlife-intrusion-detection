@@ -11,7 +11,7 @@ import subprocess
 from . import demo, media
 from .evidence import polygon
 from .media import Problem
-from .regional import ACTIVE_REGIONS
+from .regional import SELECTABLE_REGIONS
 from .store import database, digest, now, uid
 
 admission = threading.BoundedSemaphore(1)
@@ -56,15 +56,15 @@ def upload_scope(district, region, raw_masks):
     return (int(district), int(region), masks) if scoped else (None, None, masks)
 
 
-def selected_region(db, district_id, region_id):
-    scope = db.execute(ACTIVE_REGIONS + " AND r.id=? AND d.id=? AND r.notifications=1",
-                       (region_id, district_id)).fetchone()
+def selected_region(db, district_id, region_id, state_id):
+    scope = db.execute(SELECTABLE_REGIONS + " AND r.id=? AND d.id=? AND r.notifications=1"
+                       " AND (? IS NULL OR s.id=?)", (region_id, district_id, state_id, state_id)).fetchone()
     if scope is None:
         raise Problem("UPLOAD_REGION", "Select an active region with notifications enabled in this district.", 422)
     return scope
 
 
-def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None, masks_reviewed=False,
+def accept(app, actor, key, file, *, state=None, district=None, region=None, raw_masks=None, masks_reviewed=False,
            private_photo_reviewed=False):
     if not key or len(key) > 128 or not key.isascii() or not key.isprintable():
         raise Problem("REQUEST_KEY", "Supply a request key of up to 128 printable characters.", 400)
@@ -76,9 +76,12 @@ def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None,
     if len(name) > 150:
         name = name[:140] + name[-10:]
     is_demo = app.config["DEMO"]
-    if is_demo and (district or region):
+    if is_demo and (state or district or region):
         raise Problem("UPLOAD_REGION", "Regional uploads require the named-account station.", 422)
     district_id, region_id, upload_masks = upload_scope(district, region, raw_masks)
+    if state and (not state.isascii() or not state.isdecimal() or len(state) > 8 or not region_id):
+        raise Problem("UPLOAD_REGION", "Select a valid state, district and region.", 422)
+    state_id = int(state) if state else None
     if not is_demo and json.loads(upload_masks) and not masks_reviewed:
         raise Problem("MASK_REVIEW", "Review the masked recording before sharing its image, or clear the masks.", 422)
     test_only = bool(region_id is not None and app.config.get("REGIONAL_TEST_ONLY"))
@@ -114,8 +117,16 @@ def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None,
                 WHERE u.owner_id=? AND u.request_key=?
             """, (actor, key)).fetchone()
             if previous:
+                pinned = json.loads(previous["settings_json"])
+                pinned_state = pinned.get("upload_state_id")
+                if state_id is not None and pinned_state is None:
+                    # Pre-migration runs pinned the district, which uniquely determines the state.
+                    legacy = db.execute("SELECT o.state_id FROM district d JOIN official_district o "
+                                        "ON o.id=d.official_id WHERE d.id=?", (pinned.get("upload_district_id"),)).fetchone()
+                    pinned_state = legacy[0] if legacy else None
                 same_scope = (
-                    previous["upload_region_id"] == region_id
+                    (state_id is None or state_id == pinned_state)
+                    and previous["upload_region_id"] == region_id
                     and json.loads(previous["settings_json"]).get("upload_district_id") == district_id
                     and (is_demo or json.loads(previous["masks_json"]) == json.loads(upload_masks))
                     and bool(json.loads(previous["settings_json"]).get("private_photo_reviewed")) == private_photo_reviewed
@@ -133,7 +144,7 @@ def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None,
             count = db.execute("SELECT count(*) FROM run WHERE requested_by=? AND state IN ('queued','running')",
                                (actor,)).fetchone()[0]
             if region_id is not None:
-                selected_region(db, district_id, region_id)
+                selected_region(db, district_id, region_id, state_id)
             if count >= 3:
                 raise Problem("JOB_LIMIT", "Wait for one of your three active jobs to finish.", 429)
         policy_id = "demo-v1" if is_demo else app.config["LAB_POLICY"]
@@ -155,8 +166,9 @@ def accept(app, actor, key, file, *, district=None, region=None, raw_masks=None,
         with database(home) as db:
             db.execute("BEGIN IMMEDIATE")
             if region_id is not None:
-                scope = selected_region(db, district_id, region_id)
-                location = f"{scope['district_name']} / {scope['name']}"
+                scope = selected_region(db, district_id, region_id, state_id)
+                settings["upload_state_id"] = scope["state_id"]
+                location = f"{scope['state_name']} / {scope['district_name']} / {scope['name']}"
             created = now()
             staging.replace(original)
             playback.replace(view)

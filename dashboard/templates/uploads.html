@@ -17,16 +17,9 @@
     <fieldset class="upload-region">
       <legend>Regional Telegram notification</legend>
       <p class="muted">Choose the recording's location for automatic High and Critical alerts. Messages are labeled DEMO / RECORDED FOOTAGE.</p>
-      <label for="upload-district">District</label>
-      <select id="upload-district" name="district" {% if config.REGIONAL_SENDER %}required{% endif %}>
-        <option value="">No district selected</option>
-        {% for id, name in districts.items() %}<option value="{{ id }}" {% if request.form.get('district') == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
-      </select>
-      <label for="upload-region">Region</label>
-      <select id="upload-region" name="region" {% if config.REGIONAL_SENDER %}required{% endif %}>
-        <option value="">No region selected</option>
-        {% for region in regions %}<option value="{{ region.id }}" data-district="{{ region.district_id }}" {% if request.form.get('region') == region.id|string %}selected{% endif %}>{{ region.district_name }} / {{ region.name }}</option>{% endfor %}
-      </select>
+      {% from 'location_fields.html' import location_fields %}
+      {{ location_fields(states, districts, regions, config.REGIONAL_SENDER,
+                         request.form.get('state'), request.form.get('district'), request.form.get('region')) }}
     </fieldset>
     {% endif %}
     {% if not demo_mode %}

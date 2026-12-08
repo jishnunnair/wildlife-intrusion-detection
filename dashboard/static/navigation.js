@@ -30,17 +30,3 @@ document.addEventListener("keydown", event => {
 });
 smallScreen.addEventListener("change", updateNavigation);
 updateNavigation();
-
-const analysisForm = document.querySelector("#analysis-form");
-if (analysisForm) {
-  const submit = analysisForm.querySelector("button.primary");
-  const feedback = document.querySelector("#admission-status");
-  analysisForm.addEventListener("submit", () => {
-    submit.disabled = true;
-    feedback.hidden = false;
-  });
-  window.addEventListener("pageshow", () => {
-    submit.disabled = false;
-    feedback.hidden = true;
-  });
-}

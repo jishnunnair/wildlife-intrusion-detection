@@ -89,7 +89,8 @@ canvas.addEventListener("pointerup", event => {
     updateMasks();
 });
 canvas.addEventListener("pointercancel", () => { start = null; redraw(); });
-document.querySelector("#mask-clear").addEventListener("click", () => {
+document.querySelector("#mask-clear").addEventListener("click", async () => {
+    if (!rectangles.length || !await WildGuardFeedback.confirm("Clear all privacy masks drawn on this recording?", "Clear masks")) return;
     rectangles = [];
     updateMasks();
 });

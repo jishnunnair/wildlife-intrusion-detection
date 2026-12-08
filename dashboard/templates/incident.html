@@ -44,10 +44,11 @@
 {% if incident.upload_expiry and incident.upload_expiry <= now_ms %}<p>Source video retention elapsed.</p>
 {% elif playable %}
 <div class="tracking-player">
-<video controlsList="nofullscreen" id="tracking-video" class="media" data-tracks="{{ url_for('video_tracks',resource=incident.upload_id) }}" controls preload="metadata" aria-label="Source video at incident time" src="{{ url_for('video',resource=incident.upload_id) }}#t={{ incident.confirmed_offset_ms / 1000 }}"></video>
+<video controlsList="nofullscreen" id="tracking-video" class="media" {% if has_tracks %}data-tracks="{{ url_for('video_tracks',resource=incident.upload_id) }}"{% endif %} controls preload="metadata" aria-label="Source video at incident time" src="{{ url_for('video',resource=incident.upload_id) }}#t={{ incident.confirmed_offset_ms / 1000 }}"></video>
 <canvas id="tracking-canvas" aria-hidden="true"></canvas>
 <button type="button" id="tracking-fullscreen" class="fullscreen-button">Fullscreen</button>
 </div>
+<div id="player-feedback"></div>
 <script src="{{ url_for('static',filename='tracking.js') }}" defer></script>
 {% else %}<p>Source playback is unavailable on this computer.</p>{% endif %}</section>{% endif %}
 {% endblock %}

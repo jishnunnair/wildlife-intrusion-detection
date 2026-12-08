@@ -6,8 +6,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { once } = require('node:events');
 const { chromium } = require('playwright');
+const { randomBytes } = require('node:crypto');
+const { audit, stationChecks } = require('./browser_feedback.cjs');
 
-async function check() {
+async function check(station) {
   const root = path.resolve(__dirname, '..');
   const python = process.env.TEST_PYTHON || path.join(root, '.venv', 'Scripts', 'python.exe');
   const parent = await fs.realpath(os.tmpdir());
@@ -16,7 +18,11 @@ async function check() {
   try {
     const port = process.env.TEST_PORT || '5179';
     const base = 'http://127.0.0.1:' + port;
-    service = spawn(python, ['-m', 'src.backend', '--demo', '--state-dir', work, '--port', port], {
+    const password = randomBytes(24).toString('hex');
+    const args = station
+      ? ['-m', 'tests.browser_station', work, port]
+      : ['-m', 'src.backend', '--demo', '--state-dir', work, '--port', port];
+    service = spawn(python, args, { env: { ...process.env, WG_BROWSER_TEST_PASSWORD: password },
       cwd: root, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe']
     });
     let log = '';
@@ -34,7 +40,28 @@ async function check() {
     const page = await browser.newPage({ baseURL: base, viewport: { width: 1280, height: 860 } });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
+    const expectedHttpErrors = new Set();
+    page.on('response', response => {
+      const missingPage = new URL(response.url()).pathname === '/missing-browser-fixture' && response.status() === 404;
+      if (missingPage || (response.request().method() === 'POST' && [401, 409, 415, 422].includes(response.status()))) {
+        expectedHttpErrors.add(response.url() + ' ' + response.status());
+      }
+    });
+    page.on('console', msg => {
+      if (msg.type() !== 'error') return;
+      const status = msg.text().match(/^Failed to load resource: the server responded with a status of (\d+)/);
+      if (!status || !expectedHttpErrors.has(msg.location().url + ' ' + status[1])) errors.push(msg.text());
+    });
+    page.on('request', req => {
+      if (new URL(req.url()).protocol.startsWith('http') && new URL(req.url()).origin !== base) errors.push('External request');
+    });
+    if (station) {
+      await stationChecks(page, password);
+      assert.deepEqual(errors, []);
+      return;
+    }
     await page.goto('/');
+    await audit(page);
     await page.getByRole('heading', { name: 'Uploaded videos' }).waitFor();
     for (const scenario of ['Positive', 'Negative']) {
       const download = page.waitForEvent('download');
@@ -45,9 +72,11 @@ async function check() {
       await page.getByLabel('Video file').setInputFiles(file);
       await page.getByRole('button', { name: 'Analyze & notify' }).click();
       await page.getByText('Completed', { exact: true }).waitFor();
+      await audit(page);
       if (scenario === 'Positive') {
         await page.getByRole('link', { name: /Open incident/ }).click();
         await page.getByText('Simulated acceptance', { exact: true }).waitFor();
+        await audit(page);
         const incident = new URL(page.url()).pathname.split('/').pop();
         assert.equal(await page.getByText(incident, { exact: true }).count(), 2);
         await page.getByText('00:01.400', { exact: true }).waitFor();
@@ -73,6 +102,8 @@ async function check() {
     });
     await page.getByRole('button', { name: 'Analyze & notify' }).click();
     assert.match(await page.getByRole('alert').innerText(), /Choose an MP4 file encoded with H.264/);
+    assert.equal(await page.getByLabel('Video file').evaluate(input => input.files[0].name), 'invalid.mp4');
+    assert.equal(new URL(page.url()).pathname, '/');
     assert.equal(await page.getByRole('button', { name: 'Sign out' }).count(), 0);
     assert.deepEqual(errors, []);
     console.log('Invalid: actionable error; password-free access verified. No browser script errors.');
@@ -89,4 +120,8 @@ async function check() {
     await fs.rm(target, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
   }
 }
-check().catch(error => { console.error(error); process.exitCode = 1; });
+async function run() {
+  if (!process.argv.includes('--station-only')) await check(false);
+  await check(true);
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });

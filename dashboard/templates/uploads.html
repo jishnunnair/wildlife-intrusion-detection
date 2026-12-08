@@ -6,7 +6,7 @@
 <div class="columns">
 <section class="panel">
   <h2>Analyze a recording</h2>
-  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if error %}{{ notice('error', error) }}{% endif %}
   {% if g.user.role in ('operator','admin') and (demo_mode or config.get('REAL_MODEL')) %}
   <form method="post" action="{{ url_for('upload') }}" enctype="multipart/form-data" id="analysis-form">
     <input type="hidden" name="csrf" value="{{ session.csrf }}">

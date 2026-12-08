@@ -2,11 +2,13 @@
 import hashlib
 from threading import Lock
 
-from flask import abort, g, render_template, request
+from flask import abort, g, render_template, request, url_for
 
 import requests
 
 from .evidence import telegram_image
+from .feedback import enhanced_form, saved
+from .media import Problem
 from .store import ist_time, DAY, audit, clock_time, database, now
 
 
@@ -102,20 +104,21 @@ def install_settings(app):
         if g.user["role"] != "admin":
             abort(403)
         result = None
+        http_status = 200
         with database(home) as db:
             recipient = telegram.recipient(db) if telegram else None
         if request.method == "POST":
             if not telegram or not recipient or not any(
                     entitled(recipient, level, now()) for level in ("high", "critical")):
-                abort(409)
+                raise Problem("TELEGRAM_SETUP", "Configure an eligible private recipient before testing.", 409)
             if not telegram.test_lock.acquire(blocking=False):
-                abort(409)
+                raise Problem("TEST_BUSY", "A Telegram setup test is already running.", 409)
             try:
                 if now() < telegram.test_after_ms:
-                    abort(429)
+                    raise Problem("TEST_LIMIT", "Wait for the Telegram test cooldown before trying again.", 429)
                 with database(home) as db:
                     if telegram.commissioned_recipient(db):
-                        abort(409)
+                        raise Problem("TEST_COMPLETE", "This private recipient has already passed the setup test.", 409)
                 status, mid, detail, code, delay = telegram.sender.send(
                     telegram.chat_id, "WildGuard AI · Telegram setup test. "
                     "This message contains no incident data.", None, 0
@@ -131,9 +134,14 @@ def install_settings(app):
                                    (recipient["id"], telegram.fingerprint))
                     audit(db, g.user["id"], "telegram_setup_test", "recipient", recipient["id"], detail)
                 result = f"{detail}. Message ID {mid}." if status == "accepted" else detail + "."
+                if status == "accepted":
+                    return saved(url_for("telegram_settings"), result)
+                http_status = 503 if status == "retry" else 502
                 if delay:
                     telegram.test_after_ms = now() + delay * 1000
                     result += f" Wait at least {delay} seconds before testing again."
+                if enhanced_form():
+                    raise Problem("TELEGRAM_TEST", result, http_status)
             finally:
                 telegram.test_lock.release()
         with database(home) as db:
@@ -144,7 +152,7 @@ def install_settings(app):
             ).fetchone() if recipient else None
         eligible = bool(recipient and any(entitled(recipient, level, now()) for level in ("high", "critical")))
         return render_template("telegram.html", configured=bool(telegram), ready=eligible and commissioned,
-                               test=test, can_test=eligible and not commissioned, result=result, recipient=recipient)
+                               test=test, can_test=eligible and not commissioned, result=result, recipient=recipient), http_status
 
 
 def alert_caption(row):

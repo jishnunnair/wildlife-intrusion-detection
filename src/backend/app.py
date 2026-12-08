@@ -4,12 +4,13 @@ import tempfile
 from pathlib import Path
 from threading import Lock
 
-from flask import (Flask, Request, abort, g, jsonify, redirect, render_template, request,
+from flask import (Flask, Request, abort, g, jsonify, make_response, render_template, request,
                    send_file, url_for)
 from werkzeug.exceptions import HTTPException
 
 from . import auth, demo, media
 from .dashboard import dashboard
+from .feedback import enhanced_form, public_job_failure, saved
 from .notifications import LocalSender, StationTelegram, install_settings
 from .regional import SELECTABLE_REGIONS
 from .regional_admin import install_admin
@@ -143,12 +144,25 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
                 message = {403: "Your account does not have permission for this action.",
                            404: "This page or record could not be found.",
                            409: "The station state changed. Refresh the page and check its current status.",
-                           405: "Open this page from the station navigation."}.get(status, message)
-        if request.path.startswith("/api/"):
-            return jsonify(error=dict(code=code, message=message, request_id=uid())), status
-        if request.endpoint == "upload" and g.get("user"):
-            return upload_page(error=message), status
-        return render_template("error.html", error=message), status
+                           405: "Open this page from the station navigation.",
+                           500: "The station could not complete the request. Check its current state before retrying."}.get(status, message)
+        if request.path.startswith("/api/") or enhanced_form():
+            body = jsonify(error=dict(code=code, message=message, request_id=uid()))
+        elif (request.endpoint == "regional_change" and isinstance(error, media.Problem)
+              and g.get("user") and g.user["role"] == "admin" and code != "CSRF"):
+            body = app.view_functions["regional_admin"](request.view_args["section"], form_error=message)
+        elif request.endpoint == "upload" and g.get("user") and status < 500 and status != 413:
+            body = upload_page(error=message)
+        elif request.endpoint == "login" and request.method == "POST" and status != 413:
+            body = render_template("login.html", error=message)
+        else:
+            body = render_template("error.html", error=message)
+        response = make_response(body, status)
+        if isinstance(error, HTTPException):
+            for key, value in error.get_headers():
+                if key.lower() != "content-type":
+                    response.headers.add(key, value)
+        return response
 
     @app.get("/")
     def index():
@@ -173,7 +187,7 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
             with database(home) as db:
                 row = db.execute("SELECT upload_id,state FROM run WHERE id=?", (run_id,)).fetchone()
             return jsonify(**dict(row), run_id=run_id, status_url=url_for("job_api", run_id=run_id)), 202
-        return redirect(url_for("job", run_id=run_id), 303)
+        return saved(url_for("job", run_id=run_id), "Recording accepted for analysis.")
 
     def fetch_job(run_id):
         with database(home) as db:
@@ -181,7 +195,10 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
             if not row:
                 abort(404)
             incidents = db.execute(CASE + " WHERE r.id=? ORDER BY i.confirmed_offset_ms", (run_id,)).fetchall()
-            return row, incidents
+            job = dict(row)
+            if job["failure_code"]:
+                job["failure_code"] = public_job_failure(job["failure_code"])
+            return job, incidents
 
     @app.get("/runs/<run_id>")
     def job(run_id):
@@ -215,9 +232,11 @@ def create_app(home, *, demo_mode=False, sender=None, model_manifest=None, polic
         case = dict(row)
         if case["evidence_state"] == "ready" and not (home / "evidence" / case["photo_key"]).is_file():
             case.update(evidence_state="unavailable", detail="The evidence file is unavailable on this computer.")
-        playable = case["source_key"] and (home / "uploads" / case["source_key"]).with_suffix(".view.mp4").is_file()
+        source = home / "uploads" / case["source_key"] if case["source_key"] else None
+        playable = source and source.with_suffix(".view.mp4").is_file()
+        has_tracks = playable and source.with_suffix(".tracks.json").is_file()
         return render_template("incident.html", incident=case, deliveries=deliveries, playable=playable,
-                               regional=regional, regional_message=regional_message)
+                               regional=regional, regional_message=regional_message, has_tracks=has_tracks)
 
     @app.get("/fixtures/<case>.mp4")
     def fixture(case):

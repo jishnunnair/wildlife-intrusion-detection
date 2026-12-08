@@ -15,7 +15,7 @@
   {% endif %}
   {% if recipient %}<p>Private recipient account <strong>{{ recipient.username }}</strong></p>{% endif %}
   {% if test %}<p>Telegram accepted the setup test on {{ test.accepted_ms|isttime }}. Message ID {{ test.message_id }}.</p>{% endif %}
-  {% if result %}<p role="status">{{ result }}</p>{% endif %}
+  {% if result %}{{ notice('error', result) }}{% endif %}
   {% if can_test %}
   <form method="post">
     <input type="hidden" name="csrf" value="{{ session.csrf }}">

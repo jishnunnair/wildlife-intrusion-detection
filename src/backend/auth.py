@@ -7,6 +7,7 @@ from collections import deque
 from flask import g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from .feedback import saved
 from .media import Problem
 from .store import database, now
 
@@ -43,7 +44,7 @@ def install(app):
                 else:
                     session.clear()
         if request.endpoint not in ("login", "static") and not g.user:
-            if request.path.startswith("/api/"):
+            if request.path.startswith("/api/") or request.method == "POST":
                 raise Problem("AUTH_REQUIRED", "Sign in to continue.", 401)
             if request.method == "GET" and request.endpoint in (
                     "incident", "job", "regional_admin", "live_page", "telegram_settings", "dashboard"):
@@ -78,7 +79,7 @@ def install(app):
             user = db.execute("SELECT * FROM account WHERE username=? AND enabled=1", (name,)).fetchone()
             password_ok = check_password_hash(user["password_hash"] if user else dummy, password[:256])
             if not user or not password_ok or len(password) > 256:
-                return render_template("login.html", error="The account name or password was incorrect."), 401
+                raise Problem("INVALID_LOGIN", "The account name or password was incorrect.", 401)
             token = secrets.token_urlsafe(32)
             if session.get("token"):
                 db.execute("UPDATE session SET revoked_ms=? WHERE token_hash=?", (at, token_hash(session["token"])))
@@ -91,11 +92,11 @@ def install(app):
             # Successful logins do not consume the per-source failure budget.
             if at in failures.get(keys[0], ()):
                 failures[keys[0]].remove(at)
-        return redirect(target, 303)
+        return saved(target, "Signed in to the station.")
 
     @app.post("/logout")
     def logout():
         with database(home) as db:
             db.execute("UPDATE session SET revoked_ms=? WHERE token_hash=?", (now(), token_hash(session["token"])))
         session.clear()
-        return redirect(url_for("login"), 303)
+        return saved(url_for("login"), "Signed out of the station.")

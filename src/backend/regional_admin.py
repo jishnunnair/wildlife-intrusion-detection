@@ -1,9 +1,10 @@
 """Administrator-only management of the regional Telegram extension."""
 import sqlite3
 
-from flask import abort, g, redirect, render_template, request, url_for
+from flask import abort, g, render_template, request, url_for
 
 from .dashboard import dashboard
+from .feedback import saved
 from .media import Problem
 from .regional import (SELECTABLE_REGIONS, BROADCAST_AGE, ELIGIBLE, PREVIEW_AGE, add_audience,
                        cancel_ineligible)
@@ -48,7 +49,7 @@ def reject(status, message):
 def form_id(key):
     raw = request.form.get(key, "")
     if not (raw.isascii() and raw.isdecimal() and len(raw) <= 8 and int(raw) > 0):
-        reject(422, "Select a valid district or region.")
+        reject(422, f"Select a valid {key}.")
     return int(raw)
 
 
@@ -116,7 +117,9 @@ def delete_scope(db, section, target):
     try:
         db.execute(f"DELETE FROM {table} WHERE id=?", (target,))
     except sqlite3.IntegrityError:
-        reject(409, "This location is in use. Its records are protected. You can deactivate it instead.")
+        if section == "districts":
+            reject(409, "This district is in use. Remove its regions or deactivate the district.")
+        reject(409, "This region is linked to station records. Deactivate it to keep its history.")
 
 
 def change_user(db, target, action):
@@ -200,7 +203,7 @@ def install_admin(app):
 
     @app.route("/admin", defaults={"section": "overview"})
     @app.route("/admin/<section>")
-    def regional_admin(section):
+    def regional_admin(section, form_error=None):
         if g.user["role"] != "admin":
             abort(403)
         if section not in PAGES:
@@ -283,7 +286,10 @@ def install_admin(app):
                 """).fetchone()[0]
             if section == "broadcasts":
                 context["broadcasts_enabled"] = broadcasts_enabled(app, db)
-                if target := request.args.get("preview"):
+                target = request.args.get("preview")
+                if form_error and request.form.get("action") == "confirm":
+                    target = request.form.get("id")
+                if target:
                     context["draft"] = require_row(db, """
                         SELECT m.*,(SELECT count(*) FROM regional_delivery q JOIN subscriber s ON s.id=q.subscriber_id
                             WHERE q.message_id=m.id AND q.status='pending' AND (""" + ELIGIBLE + """)) AS audience
@@ -294,7 +300,7 @@ def install_admin(app):
                         JOIN district d ON d.id=r.district_id WHERE t.message_id=? ORDER BY d.name,r.name
                     """, (target,)).fetchall()
         return render_template("regional_admin.html", pages=PAGES, section=section, page=page,
-                               page_size=PAGE_SIZE, **context)
+                               page_size=PAGE_SIZE, form_error=form_error, submitted=request.form if form_error else {}, **context)
 
     @app.post("/admin/<section>")
     def regional_change(section):
@@ -302,6 +308,7 @@ def install_admin(app):
             abort(403)
         target = request.form.get("id", "")
         action = request.form.get("action", "save")
+        creating = not target
         redirect_args = {}
         try:
             with database(home) as db:
@@ -336,6 +343,22 @@ def install_admin(app):
                 if section in ("districts", "regions", "cameras", "users"):
                     cancel_ineligible(db, target if section == "users" else None)
                 audit(db, g.user["id"], f"regional_{action}", section, target or "1", "saved")
-        except sqlite3.IntegrityError:
-            reject(409, "This name or assignment conflicts with an existing record.")
-        return redirect(url_for("regional_admin", section=section, **redirect_args), 303)
+        except sqlite3.IntegrityError as error:
+            if error.sqlite_errorname == "SQLITE_CONSTRAINT_UNIQUE":
+                if section == "districts":
+                    reject(409, "This district is already configured. Edit its existing entry.")
+                if section == "regions":
+                    reject(409, "A region with this name already exists in the district. Choose another name.")
+            raise
+        if section in LOCATION_TABLES:
+            noun = LOCATION_TABLES[section].capitalize()
+            verb = "deleted" if action == "delete" else ("added" if creating else "updated")
+            message = f"{noun} {verb}."
+        else:
+            message = {
+                "save": "Camera assignment saved." if section == "cameras" else "Notification settings saved.",
+                "unassign": "Camera assignment removed.", "status": "Registration status updated.",
+                "remove": "Region subscription removed.", "test_recipient": "Private test authorization saved.",
+                "preview": "Broadcast preview ready.", "confirm": "Broadcast queued.",
+            }[action]
+        return saved(url_for("regional_admin", section=section, **redirect_args), message)

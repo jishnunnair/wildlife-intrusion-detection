@@ -1,0 +1,9 @@
+{% macro notice(kind, message) -%}
+<div class="notice" data-kind="{{ kind }}" tabindex="-1">
+  <div role="{{ 'alert' if kind == 'error' else 'status' }}" aria-atomic="true">
+    <strong>{{ {'success':'Success', 'error':'Error', 'warning':'Warning', 'info':'Information'}[kind] }}</strong>
+    <span>{{ message }}</span>
+  </div>
+  <button type="button" data-dismiss-notice aria-label="Dismiss notification" hidden>×</button>
+</div>
+{%- endmacro %}

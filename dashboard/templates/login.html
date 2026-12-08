@@ -8,9 +8,9 @@
   <p class="muted">Use the named account created on this computer.</p>
   <form method="post">
     <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+    {% if error %}{{ notice('error', error) }}{% endif %}
     <label for="username">Account name</label>
-    <input id="username" name="username" required autofocus autocomplete="username" maxlength="64">
+    <input id="username" name="username" required autofocus autocomplete="username" maxlength="64" value="{{ request.form.get('username', '') }}">
     <label for="password">Password</label>
     <input id="password" type="password" name="password" required autocomplete="current-password" maxlength="256">
     <button class="primary">Sign in</button>

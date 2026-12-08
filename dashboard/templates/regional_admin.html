@@ -22,13 +22,15 @@
 {% endmacro %}
 {% from 'location_fields.html' import location_fields %}
 {% block back_link %}
-  {% if deleting or draft %}{{ back(pages[section], url_for('regional_admin', section=section)) }}
+  {% if form_error and section in ('districts','regions') %}{{ back(section, url_for('regional_admin', section=section)) }}
+  {% elif deleting or draft %}{{ back(pages[section], url_for('regional_admin', section=section)) }}
   {% else %}{{ super() }}{% endif %}
 {% endblock %}
 {% block content %}
 <div class="regional-shell">
   <section class="regional-content" aria-labelledby="regional-heading">
     <p class="eyebrow">Station administration</p><h1 id="regional-heading">{{ pages[section] }}</h1>
+    {% if form_error %}{{ notice('error', form_error) }}{% endif %}
     {% if deleting %}
       <form class="regional-card regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
         {{ csrf() }}<input type="hidden" name="id" value="{{ deleting.id }}">
@@ -41,6 +43,7 @@
     {% elif section in ['districts','regions'] %}
       {% set entries = districts if section == 'districts' else regions %}
       {% for entry in [none] + entries %}
+        {% set fields = submitted if submitted.get('id', '') == (entry.id|string if entry else '') else {} %}
         <form class="regional-card regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
           {{ csrf() }}
           <h2>{{ entry.name if entry else ('Add district' if section == 'districts' else 'Add region') }}</h2>
@@ -50,27 +53,27 @@
               <p>{{ entry.state_name }} / {{ entry.name }}</p>
             {% else %}
               {% if entry %}<p>Verify the state and district for this existing record.</p>{% endif %}
-              {{ location_fields(states, catalog) }}
+              {{ location_fields(states, catalog, selected_state=fields.get('state'), selected_district=fields.get('district')) }}
             {% endif %}
           {% else %}
             {% if entry %}<p>{{ entry.state_name or 'State unverified' }} / {{ entry.district_name }} · {{ entry.cameras }} cameras · {{ entry.subscribers }} registered users</p>
-            {% else %}{{ location_fields(states, districts) }}{% endif %}
-            <label>Region name <input name="name" maxlength="80" required value="{{ entry.name if entry else '' }}"></label>
+            {% else %}{{ location_fields(states, districts, selected_state=fields.get('state'), selected_district=fields.get('district')) }}{% endif %}
+            <label>Region name <input name="name" maxlength="80" required value="{{ fields.get('name', entry.name if entry else '') }}"></label>
           {% endif %}
-          {{ flag('active', 'Active', entry.active if entry else true) }}
-          {% if section == 'regions' %}{{ flag('notifications', 'Regional notifications', entry.notifications if entry else true) }}{% endif %}
+          {{ flag('active', 'Active', ('active' in fields) if fields else (entry.active if entry else true)) }}
+          {% if section == 'regions' %}{{ flag('notifications', 'Regional notifications', ('notifications' in fields) if fields else (entry.notifications if entry else true)) }}{% endif %}
           <button>{{ 'Save changes' if entry else 'Add ' ~ ('district' if section == 'districts' else 'region') }}</button>
-          {% if entry %}<a href="{{ url_for('regional_admin', section=section, delete_id=entry.id) }}">Delete {{ entry.name }}</a>{% endif %}
+          {% if entry %}<a data-delete-id="{{ entry.id }}" data-confirm="Delete {{ entry.name }}? Only unused locations can be deleted." href="{{ url_for('regional_admin', section=section, delete_id=entry.id) }}">Delete {{ entry.name }}</a>{% endif %}
         </form>
       {% endfor %}
     {% elif section in ['cameras','live'] %}
       {% from 'camera_form.html' import camera_form with context %}
       {% if section == 'cameras' and config.get('REAL_MODEL') %}
-        {% if request.args.get('tested') %}<p role="status">Camera test received a frame.</p>{% endif %}
         <details class="regional-card"><summary>Add camera</summary>{{ camera_form(none) }}</details>
       {% endif %}
       {% if section == 'live' %}<p>Monitor state <strong>{{ monitor_state|capitalize }}</strong></p>{% endif %}
       {% for camera in cameras %}
+        {% set fields = submitted if submitted.get('id') == camera.id else {} %}
         <div class="regional-card">
           <h2>{{ camera.name }}</h2>
           <p>{{ camera.kind|upper }} · {{ camera_status(camera)|trim }}
@@ -81,9 +84,11 @@
             <form class="regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
               {{ csrf() }}<input type="hidden" name="id" value="{{ camera.id }}">
               {% if camera.region_id %}<p>Current assignment · {{ camera.district_name }} / {{ camera.region_name }}</p>{% endif %}
-              {{ location_fields(states, districts, regions, true, camera.state_id, camera.district_id, camera.region_id) }}
+              {{ location_fields(states, districts, regions, true,
+                                fields.get('state', camera.state_id), fields.get('district', camera.district_id),
+                                fields.get('region', camera.region_id)) }}
               <button>Save assignment</button>
-              {% if camera.region_id %}<button class="quiet" name="action" value="unassign" formnovalidate>Unassign camera</button>{% endif %}
+              {% if camera.region_id %}<button class="quiet" name="action" value="unassign" data-confirm="Remove the regional assignment for {{ camera.name }}?" formnovalidate>Unassign camera</button>{% endif %}
             </form>
           {% elif camera.region_name %}<p>{{ camera.district_name }} / {{ camera.region_name }}</p>{% endif %}
         </div>
@@ -97,7 +102,7 @@
             {{ csrf() }}<input type="hidden" name="id" value="{{ row.id }}">
             <input type="hidden" name="action" value="status">
             <input type="hidden" name="enabled" value="{{ 0 if row.enabled else 1 }}">
-            <button class="quiet">{{ 'Suspend registration' if row.enabled else 'Restore registration' }}</button>
+            <button class="quiet"{% if row.enabled %} data-confirm="Suspend this registration and its regional alerts?"{% endif %}>{{ 'Suspend registration' if row.enabled else 'Restore registration' }}</button>
           </form>
           <form class="regional-inline" method="post" action="{{ url_for('regional_change', section=section) }}">
             {{ csrf() }}<input type="hidden" name="id" value="{{ row.id }}">
@@ -110,7 +115,7 @@
                 {{ csrf() }}<input type="hidden" name="id" value="{{ row.id }}">
                 <input type="hidden" name="region" value="{{ region.id }}">
                 <span>{{ region.district_name }} / {{ region.name }}</span>
-                <button class="quiet" name="action" value="remove">Remove</button>
+                <button class="quiet" name="action" value="remove" data-confirm="Remove this user’s subscription to {{ region.name }}?">Remove</button>
               </form></li>
             {% else %}<li>No selected regions.</li>{% endfor %}
           </ul>
@@ -141,7 +146,7 @@
       </div>
       {{ pages_control() }}
     {% elif section == 'broadcasts' %}
-      {% if not broadcasts_enabled %}<p class="regional-notice">Delivery is disabled. You can still preview a broadcast.</p>{% endif %}
+      {% if not broadcasts_enabled %}{{ notice('warning', 'Delivery is disabled. You can still preview a broadcast.') }}{% endif %}
       {% if draft %}
         <div class="regional-card">
           <h2>{{ 'Broadcast queued' if draft.confirmed_ms else 'Review broadcast' }}</h2>
@@ -152,7 +157,7 @@
           {% if broadcasts_enabled and not draft.confirmed_ms %}
             <form method="post" action="{{ url_for('regional_change', section=section) }}">
               {{ csrf() }}<input type="hidden" name="id" value="{{ draft.id }}">
-              <button name="action" value="confirm" {% if not draft.audience %}disabled{% endif %}>Confirm and queue broadcast</button>
+              <button name="action" value="confirm" data-confirm="Queue this broadcast for the reviewed audience?" {% if not draft.audience %}disabled{% endif %}>Confirm and queue broadcast</button>
             </form>
           {% endif %}
           <a href="{{ url_for('regional_admin', section=section) }}">Compose a new broadcast</a>
@@ -160,14 +165,14 @@
       {% else %}
         <form class="regional-card regional-form" method="post" action="{{ url_for('regional_change', section=section) }}">
           {{ csrf() }}
-          <label>Message <textarea name="message" maxlength="3000" rows="6" required></textarea></label>
+          <label>Message <textarea name="message" maxlength="3000" rows="6" required>{{ submitted.get('message', '') }}</textarea></label>
           <fieldset><legend>Audience</legend>
-            <label class="check"><input type="radio" name="audience" value="regions" required>Selected regions</label>
-            <label class="check"><input type="radio" name="audience" value="all" required>All consenting registered users</label>
+            <label class="check"><input type="radio" name="audience" value="regions" {% if submitted.get('audience') == 'regions' %}checked{% endif %} required>Selected regions</label>
+            <label class="check"><input type="radio" name="audience" value="all" {% if submitted.get('audience') == 'all' %}checked{% endif %} required>All consenting registered users</label>
           </fieldset>
           <fieldset><legend>Regions</legend>
             {% for region in regions if region.state_id and region.active and region.district_active and region.notifications %}
-              {{ flag('region', (region.state_name or 'State unverified') ~ ' / ' ~ region.district_name ~ ' / ' ~ region.name, submitted=region.id) }}
+              {{ flag('region', (region.state_name or 'State unverified') ~ ' / ' ~ region.district_name ~ ' / ' ~ region.name, value=(submitted and region.id|string in submitted.getlist('region')), submitted=region.id) }}
             {% endfor %}
           </fieldset>
           <button name="action" value="preview">Preview broadcast</button>

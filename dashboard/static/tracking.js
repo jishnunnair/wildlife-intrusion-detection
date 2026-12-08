@@ -1,7 +1,7 @@
 const video = document.querySelector("#tracking-video");
 const canvas = document.querySelector("#tracking-canvas");
 
-if (video && canvas) {
+if (video?.dataset.tracks && canvas) {
     const ctx = canvas.getContext("2d");
 
     const colors = {
@@ -101,7 +101,8 @@ if (video && canvas) {
             frames = data.frames;
             requestAnimationFrame(draw);
         })
-        .catch(error => console.warn(error.message));
+        .catch(() => WildGuardFeedback.show(document.querySelector("#player-feedback"), "warning",
+            "Tracking overlays are unavailable. You can still play the recording."));
 }
 
 const fullscreenButton = document.querySelector("#tracking-fullscreen");
@@ -115,8 +116,9 @@ if (fullscreenButton && player) {
             } else {
                 await player.requestFullscreen();
             }
-        } catch (error) {
-            console.warn(error.message);
+        } catch {
+            WildGuardFeedback.show(document.querySelector("#player-feedback"), "info",
+                "Fullscreen is unavailable in this browser. Use the embedded player.");
         }
     });
 

@@ -190,6 +190,7 @@ class CameraTests(unittest.TestCase):
             post.return_value.status_code = 401
             post.return_value.json.return_value = {"ok": False, "error_code": 401}
             denied = self.post(self.admin, "/settings/telegram")
+            self.assertEqual(denied.status_code, 502)
             self.assertIn(b"Telegram rejected the bot token", denied.data)
             self.assertIn(b"Test delivery is required", denied.data)
             self.assertFalse(dispatch_next(self.app))
@@ -199,6 +200,8 @@ class CameraTests(unittest.TestCase):
                 {"ok": True, "result": {"message_id": number}} for number in (101, 102, 103)
             ]
             test = self.post(self.admin, "/settings/telegram")
+            self.assertEqual(test.status_code, 303)
+            test = self.admin.get(test.location)
             self.assertIn(b"Enabled for confirmed High and Critical threats.", test.data)
             self.assertIn(b"Message ID 101", test.data)
             self.assertTrue(post.call_args.args[0].endswith("/sendMessage"))

@@ -80,6 +80,12 @@ The station uses a bundled Indian state/union territory and official district di
 
 The D: working checkout passed 63 Python tests, including four local preparation tests. The isolated commit candidate passed all 59 repository tests. Headless Chrome passed the existing upload smoke test and a mobile-width station check for cascading selections, camera persistence, deletion and return navigation. A disposable copy of the station database migrated from version 3 to 4 with all 427 original rows across 32 tables matching. SQLite integrity and foreign-key checks passed. Telegram traffic was mocked. The operating store and model were preserved.
 
+## WildGuard AI 1.0 dashboard feedback, 8 December 2026
+
+Dashboard POST forms show contextual feedback and keep the current document, selections and files after a rejected request. Successful actions show a dismissible notice on the destination page. Destructive controls use a keyboard-accessible confirmation dialog. Location deletion retains server-side confirmation and dependency checks. Duplicate camera names and regional conflicts have specific messages. Failed Telegram setup tests report upstream failure or temporary unavailability. Historical job errors shown in HTML and JSON use operator-safe text.
+
+The D: working checkout passed 66 Python tests. All 62 tests in the commit candidate also passed with unrelated local Python edits excluded in memory. Headless Chrome tested simulated positive and negative uploads, invalid-file retention, playback, sign-in, camera conflicts, region validation, protected and successful deletion, keyboard cancellation, focus restoration and broadcast preview. The desktop and mobile layouts passed at 1280 and 360 px. Local HTML source validation and DOM checks covered station, job, incident, confirmation and error pages. No unexpected console errors occurred. Tests used disposable stores and mocked Telegram delivery. Physical handsets, physical cameras and live Telegram delivery were outside this UI verification.
+
 ## Working preferences
 
 Read this file with AGENTS.md, SRS.md and README.md at task start. Preserve approved requirements, keep implementation and documentation aligned, and record meaningful changes here. GitHub main is the default source of truth. Verify then commit and push completed changes. Keep private data, secrets and temporary build files local. Read-only questions need no commit.

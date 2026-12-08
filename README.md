@@ -8,6 +8,10 @@ Named accounts open the [dashboard](http://127.0.0.1:5000/dashboard) after sign-
 
 Use the sidebar to switch between live monitoring and video analysis. Administrators can also open detection and alert history, manage districts, regions, cameras and registered Telegram users, preview broadcasts and configure delivery. Alert History includes private and regional outcomes. The navigation button collapses the desktop sidebar and opens the mobile menu. The supplied logo, app icon and Poppins fonts load from the local server. Inference and console use work offline with the station dependencies installed. External Telegram delivery requires connectivity.
 
+Form feedback appears beside the submitted form. A duplicate name, invalid location or protected deletion leaves the current page, entered values and selected upload in place. Correct the field and submit again. Success notices appear on the destination page. Each notice has a text label and a dismiss button. If a connection drops during submission, check the current records before retrying.
+
+Delete, remove subscription, unassign camera and stop monitoring open a confirmation dialog. Cancel or press Escape to return to the control that opened it. The server checks permissions, CSRF, current records and deletion constraints when it receives the confirmed action.
+
 ## Run on Windows
 
 Use PowerShell from the repository root. Install Python 3.13 and a full FFmpeg build with `ffmpeg`, `ffprobe` and the `libx264` encoder on PATH. On Windows, `winget install --id Gyan.FFmpeg --exact` provides the FFmpeg package used here. Open a new PowerShell window after installing it. For a fresh checkout, set up the app dependencies once:
@@ -44,7 +48,7 @@ On Windows, USB webcams open with DirectShow at the device's native resolution. 
 
 ## Configure station locations
 
-In **Districts**, choose a state or union territory and one of its official districts. In **Regions**, add the local areas monitored within that district. Video analysis, camera assignment and Telegram registration use the same hierarchy offline. A district with an ambiguous legacy name stays available for administrator verification. Delete opens a confirmation page. A district must be empty, and a region must have no linked camera, subscription, upload or message target. Deactivate an in-use location to retain its history.
+In **Districts**, choose a state or union territory and one of its official districts. In **Regions**, add the local areas monitored within that district. Video analysis, camera assignment and Telegram registration use the same hierarchy offline. A district with an ambiguous legacy name stays available for administrator verification. Delete asks for confirmation. A separate confirmation page is also available when JavaScript is disabled. A district must be empty, and a region must have no linked camera, subscription, upload or message target. Deactivate an in-use location to retain its history.
 
 ## Use regional Telegram alerts
 
@@ -91,7 +95,7 @@ Each job pins its source, model, policy, zone and privacy choices. Original uplo
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The suite runs the synthetic dataset checks alongside the upload integration tests. It generates disposable images, annotations and H.264 clips, uses real decoding and SQLite, and replaces external Telegram requests with a test sender or HTTP mock. To repeat the optional browser check with Node.js, Chrome and the Playwright package available to Node, run `node tests/browser_smoke.cjs`. It launches the same CLI on a separate loopback port with an empty temporary store, drives the upload forms, verifies seek/playback and removes its test state.
+The suite runs the synthetic dataset checks alongside the upload integration tests. It generates disposable images, annotations and H.264 clips, uses real decoding and SQLite, and replaces external Telegram requests with a test sender or HTTP mock. To repeat the optional browser check with Node.js, Chrome and the Playwright package available to Node, run `node tests/browser_smoke.cjs`. It launches the same CLI on a separate loopback port with an empty temporary store, drives the upload forms and verifies seek/playback. A second disposable named station exercises duplicate and invalid submissions, camera management, protected deletion, keyboard focus and mobile layout. Both test stores are removed on exit. Use `node tests/browser_smoke.cjs --station-only` to run just the named-station checks. Set `TEST_HTML_VALIDATION=1` with `html-validate` 10 available to Node to also check the rendered HTML source against its HTML standard preset.
 
 For execution results and remaining acceptance gates, see the [validation record](docs/validation.md#upload-milestone-execution--3-december-2026). [SRS.md](SRS.md) governs the full product, including webcam monitoring, the seven dashboard pages and field qualification. The [roadmap](docs/roadmap.md) and [dataset intake instructions](data/raw/README.md) describe the next inputs.
 

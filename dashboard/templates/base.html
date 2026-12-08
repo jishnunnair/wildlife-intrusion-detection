@@ -1,4 +1,5 @@
 {% from 'icons.html' import icon %}
+{% from 'feedback.html' import notice %}
 {% macro back(label, href) -%}
 <a class="back-link" href="{{ href }}">← Back to {{ label }}</a>
 {%- endmacro %}
@@ -61,7 +62,18 @@
   </header>
   <script src="{{ url_for('static',filename='navigation.js') }}" defer></script>
 {% endif %}
-<main id="content">
+<dialog id="confirm-action" aria-labelledby="confirm-heading" aria-describedby="confirm-description">
+  <h2 id="confirm-heading">Confirm action</h2>
+  <p id="confirm-description"></p>
+  <form method="dialog">
+    <button value="cancel" autofocus>Cancel</button>
+    <button value="confirm" class="confirm-button">Confirm</button>
+  </form>
+</dialog>
+<template id="notice-template">{{ notice('info', '') }}</template>
+<script src="{{ url_for('static', filename='feedback.js') }}"></script>
+<main id="content" tabindex="-1">
+{% for kind, message in get_flashed_messages(with_categories=true) %}{{ notice(kind, message) }}{% endfor %}
 {% if g.user %}{% block back_link %}{{ back('dashboard', url_for('dashboard')) }}{% endblock %}{% endif %}
 {% block content %}{% endblock %}</main>
 </body>

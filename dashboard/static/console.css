@@ -232,3 +232,45 @@ input[type=checkbox], input[type=radio] { width: 1.05rem; height: 1.05rem; verti
 .back-link { display: inline-block; padding: .5rem 0; margin-bottom: .5rem; }
 [data-location-fields] { display: grid; gap: .65rem; }
 [data-location-fields] select { display: block; width: 100%; }
+
+.notice {
+  --notice-accent: #a9cfe8;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .8rem;
+  width: 100%;
+  margin-block: .75rem;
+  padding: .8rem 1rem;
+  background: var(--subtle);
+  border: 1px solid var(--edge);
+  border-inline-start: 4px solid var(--notice-accent);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.notice[data-kind="success"] { --notice-accent: #98d7af; }
+.notice[data-kind="error"] { --notice-accent: #eea19a; }
+.notice[data-kind="warning"] { --notice-accent: #efbc87; }
+.notice strong { display: block; color: var(--notice-accent); }
+.notice [data-dismiss-notice] {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  line-height: 1;
+  font-size: 1.3rem;
+}
+#confirm-action {
+  color: var(--text);
+  background: var(--surface);
+  padding: 1.5rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  width: min(28rem, calc(100% - 2rem));
+  overflow-wrap: anywhere;
+}
+#confirm-action::backdrop { background: rgb(3 16 10 / 78%); }
+#confirm-action h2 { margin-top: 0; }
+#confirm-action form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; }
+#confirm-action button { min-height: 44px; }
+.confirm-button { color: #301516; background: #eea19a; font-weight: bold; }
+form[aria-busy="true"] button:not([type="button"]) { cursor: progress; }
